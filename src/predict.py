@@ -8,6 +8,7 @@ generates plain-language retention tactics, and logs to database.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -17,49 +18,63 @@ import pandas as pd
 import shap
 
 from src.config import MODELS_DIR, logger
-from src.database import init_database, log_prediction
-from src.explain import translate_drivers_to_business_advice
+from src.database import init_database, log_full_prediction
+from src.explain import (
+    build_explainer,
+    generate_retention_recommendations,
+    humanize_feature_name,
+    translate_drivers_to_business_advice,
+)
 from src.preprocessing import TelcoPreprocessor
 
 
 class ChurnPredictor:
-    """Production-style inference engine combining preprocessor, model, SHAP, and DB logging."""
+    """Inference engine combining preprocessor, model, SHAP, and DB logging."""
 
     def __init__(
         self,
         model_path: Path | str = MODELS_DIR / "best_model.joblib",
         preprocessor_path: Path | str = MODELS_DIR / "preprocessor.joblib",
         eval_summary_path: Path | str = MODELS_DIR / "evaluation_summary.json",
-        auto_init_db: bool = True,
+        thresholds_path: Path | str = MODELS_DIR / "thresholds.json",
+        auto_init_db: bool = False,
     ):
         self.model_path = Path(model_path)
         self.preprocessor_path = Path(preprocessor_path)
         self.eval_summary_path = Path(eval_summary_path)
+        self.thresholds_path = Path(thresholds_path)
 
         # Load model and preprocessor
         self.model = joblib.load(self.model_path)
         self.preprocessor = TelcoPreprocessor.load(self.preprocessor_path)
+        self.model_version = "RandomForest-v2.0"
 
-        # Load optimal decision threshold from evaluation summary (defaults to 0.48)
-        if self.eval_summary_path.exists():
-            with open(self.eval_summary_path, "r") as f:
+        # Load decision threshold from thresholds.json (defaults to 0.57 F1-optimal)
+        if self.thresholds_path.exists():
+            with open(self.thresholds_path, "r", encoding="utf-8") as f:
+                th_data = json.load(f)
+                self.decision_threshold = float(th_data.get("optimal_f1_threshold", 0.57))
+        elif self.eval_summary_path.exists():
+            with open(self.eval_summary_path, "r", encoding="utf-8") as f:
                 eval_data = json.load(f)
-                self.decision_threshold = float(eval_data.get("optimal_f1_threshold", 0.48))
+                self.decision_threshold = float(eval_data.get("optimal_f1_threshold", 0.57))
         else:
-            self.decision_threshold = 0.48
+            self.decision_threshold = 0.57
 
-        # Lazy TreeExplainer initialization for fast startup and instant inference
-        self._explainer: Optional[shap.TreeExplainer] = None
+        self._explainer: Optional[Any] = None
 
         if auto_init_db:
-            init_database()
+            try:
+                init_database()
+            except Exception as e:
+                logger.warning(f"Could not auto-initialize DB: {e}")
 
     @property
-    def explainer(self) -> shap.TreeExplainer:
-        """Lazily initialize TreeExplainer on first explanation request."""
+    def explainer(self) -> Any:
+        """Lazily initialize explainer via factory on first request."""
         if self._explainer is None:
-            logger.info("Initializing SHAP TreeExplainer on model...")
-            self._explainer = shap.TreeExplainer(self.model)
+            logger.info("Initializing explainer for model...")
+            self._explainer = build_explainer(self.model)
         return self._explainer
 
     def predict_single(
@@ -69,19 +84,9 @@ class ChurnPredictor:
         include_shap: bool = True,
         log_to_db: bool = True,
     ) -> Dict[str, Any]:
-        """Predict churn probability and return explanation for a single customer.
-
-        Args:
-            customer_data: Dict of raw customer features.
-            threshold: Optional custom decision threshold.
-            include_shap: If True, calculates local SHAP feature attributions.
-            log_to_db: If True, logs inference to SQLAlchemy database.
-
-        Returns:
-            Structured prediction dictionary.
-        """
+        """Predict churn probability and return explanation for a single customer."""
         th = threshold if threshold is not None else self.decision_threshold
-        customer_id = str(customer_data.get("customerID", customer_data.get("customer_id", "ANON_CUSTOMER")))
+        customer_id = str(customer_data.get("customerID", customer_data.get("customer_id", "ANON_CUSTOMER"))).strip()
 
         # Convert dict to single-row DataFrame
         df_raw = pd.DataFrame([customer_data])
@@ -92,22 +97,25 @@ class ChurnPredictor:
         # Predict probability
         proba = float(self.model.predict_proba(X_proc)[0, 1])
         prediction = int(proba >= th)
-        risk_tier = "High" if proba >= 0.70 else "Medium" if proba >= th else "Low"
+        risk_segment = "High" if proba >= 0.70 else "Medium" if proba >= th else "Low"
 
         response = {
             "customer_id": customer_id,
             "churn_probability": round(proba, 4),
             "churn_prediction": prediction,
             "prediction_label": "Churn" if prediction == 1 else "Retained",
-            "risk_tier": risk_tier,
+            "risk_segment": risk_segment,
+            "risk_tier": risk_segment,  # backwards compatibility
             "decision_threshold": round(th, 4),
+            "model_version": self.model_version,
+            "top_shap_features": [],
+            "recommendations": [],
         }
 
-        top_drivers_list = []
-        action_text = ""
+        shap_for_db = []
+        recs_for_db = []
 
         if include_shap:
-            # Calculate SHAP values
             shap_values = self.explainer(X_proc)
             if len(shap_values.values.shape) == 3:
                 vals = shap_values.values[0, :, 1]
@@ -116,34 +124,59 @@ class ChurnPredictor:
 
             feature_names = X_proc.columns.tolist()
             feature_contributions = [
-                {"feature": f, "shap_value": round(float(v), 4)}
-                for f, v in zip(feature_names, vals)
+                {
+                    "feature": humanize_feature_name(f),
+                    "raw_feature": f,
+                    "value": str(X_proc.iloc[0, i]),
+                    "shap_value": round(float(v), 4),
+                }
+                for i, (f, v) in enumerate(zip(feature_names, vals))
             ]
             # Sort by absolute SHAP impact
             feature_contributions = sorted(
                 feature_contributions, key=lambda x: abs(x["shap_value"]), reverse=True
             )
-            response["top_shap_contributions"] = feature_contributions[:8]
+            top_shap = feature_contributions[:6]
+            response["top_shap_features"] = [
+                {
+                    "feature": item["feature"],
+                    "value": item["value"],
+                    "shap_value": item["shap_value"],
+                }
+                for item in top_shap
+            ]
+            response["top_shap_contributions"] = [
+                {"feature": item["raw_feature"], "shap_value": item["shap_value"]}
+                for item in top_shap
+            ]
 
-            # Generate plain language business recommendations
-            top_pairs = [(item["feature"], item["shap_value"]) for item in feature_contributions[:6]]
-            biz_advice = translate_drivers_to_business_advice(top_pairs)
+            # Generate targeted retention recommendations
+            top_pairs = [(item["raw_feature"], item["shap_value"]) for item in top_shap]
+            recs = generate_retention_recommendations(customer_data, top_pairs)
+            response["recommendations"] = recs
+
+            # Compatibility fields
+            biz_advice = translate_drivers_to_business_advice(top_pairs, customer_data)
             response["business_drivers"] = biz_advice["top_churn_drivers"]
             response["retention_recommendations"] = biz_advice["recommended_retention_actions"]
 
-            top_drivers_list = [item["feature"] for item in feature_contributions[:3]]
-            if biz_advice["recommended_retention_actions"]:
-                action_text = biz_advice["recommended_retention_actions"][0]
+            shap_for_db = response["top_shap_features"]
+            recs_for_db = recs
 
         if log_to_db:
-            log_prediction(
-                customer_id=customer_id,
-                churn_probability=proba,
-                churn_prediction=prediction,
-                decision_threshold=th,
-                top_drivers=top_drivers_list,
-                recommended_action=action_text,
-            )
+            try:
+                log_full_prediction(
+                    customer_id=customer_id,
+                    probability=proba,
+                    label=prediction,
+                    threshold=th,
+                    risk_segment=risk_segment,
+                    model_version=self.model_version,
+                    shap_contributions=shap_for_db,
+                    recommendations=recs_for_db,
+                )
+            except Exception as e:
+                logger.warning(f"Could not log prediction to database: {e}")
 
         return response
 
@@ -172,6 +205,7 @@ class ChurnPredictor:
                 "churn_probability": np.round(probas, 4),
                 "churn_prediction": preds,
                 "prediction_label": ["Churn" if p == 1 else "Retained" for p in preds],
+                "risk_segment": ["High" if p >= 0.70 else "Medium" if p >= th else "Low" for p in probas],
             }
         )
         if id_series is not None:
@@ -198,41 +232,3 @@ def predict_churn(
     """Convenience function for single customer inference."""
     predictor = get_predictor()
     return predictor.predict_single(customer_dict, threshold=threshold)
-
-
-if __name__ == "__main__":
-    sample_customer = {
-        "customerID": "CUST-9999",
-        "gender": "Female",
-        "SeniorCitizen": "0",
-        "Partner": "No",
-        "Dependents": "No",
-        "tenure": 2,
-        "PhoneService": "Yes",
-        "MultipleLines": "No",
-        "InternetService": "Fiber optic",
-        "OnlineSecurity": "No",
-        "OnlineBackup": "No",
-        "DeviceProtection": "No",
-        "TechSupport": "No",
-        "StreamingTV": "Yes",
-        "StreamingMovies": "Yes",
-        "Contract": "Monthly",
-        "PaperlessBilling": "Yes",
-        "PaymentMethod": "Electronic check",
-        "MonthlyCharges": 89.85,
-        "TotalCharges": 179.70,
-    }
-
-    result = predict_churn(sample_customer)
-    print("\n=== Single Customer Inference Output ===")
-    print(f"Customer:    {result['customer_id']}")
-    print(f"Probability: {result['churn_probability']:.1%}")
-    print(f"Prediction:  {result['prediction_label']} (Tier: {result['risk_tier']})")
-    print(f"Threshold:   {result['decision_threshold']}")
-    print("\nTop SHAP Drivers:")
-    for c in result.get("top_shap_contributions", [])[:4]:
-        print(f"  - {c['feature']}: {c['shap_value']:+.4f}")
-    print("\nRecommended Retention Actions:")
-    for act in result.get("retention_recommendations", []):
-        print(f"  -> {act}")

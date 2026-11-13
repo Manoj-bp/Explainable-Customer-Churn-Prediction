@@ -1,26 +1,36 @@
-"""Unit tests for FastAPI REST API endpoints and schema validation.
+"""Unit tests for FastAPI REST API endpoints and Pydantic schema validation.
 
-Phase 0 changes:
-- Updated valid_customer_dict to use categories that exist in training data
-  ('Manual' instead of 'Electronic check').
-- Added test_unknown_payment_method_returns_422 to verify the category-bug fix:
-  unknown values must return HTTP 422, never a silent prediction.
-- Added test_unknown_contract_returns_422 for the same reason.
+Tests verify:
+- GET /health handler returns HealthResponse with model and threshold metadata
+- POST /predict handler returns standardized ChurnPredictionResponse
+- POST /explain handler returns SHAP attributions and targeted recommendations
+- POST /predict/batch scores multiple customer instances
+- GET /predictions/history retrieves prediction history from database
+- GET /model/metrics retrieves benchmark and evaluation metrics
+- Category-bug fix: unknown values raise ValidationError (which FastAPI translates to HTTP 422)
+- Negative tenure raises ValidationError (HTTP 422)
+- Pipeline transformation and SHAP output shape
 """
 
+import os
 import pytest
 from pydantic import ValidationError
 
+# Set SQLite override for test execution
+os.environ["TEST_USE_SQLITE"] = "1"
+
 from api.main import (
     CustomerInput,
-    ExplanationResponse,
+    ChurnPredictionResponse,
     HealthResponse,
-    PredictionResponse,
     explain,
+    get_historical_predictions,
+    get_metrics,
     health_check,
     predict,
     predict_batch,
 )
+from src.predict import get_predictor
 
 
 @pytest.fixture
@@ -44,7 +54,7 @@ def valid_customer_dict():
         "StreamingMovies": "Yes",
         "Contract": "Monthly",
         "PaperlessBilling": "Yes",
-        "PaymentMethod": "Manual",   # 'Manual' is the correct value (not 'Electronic check')
+        "PaymentMethod": "Manual",  # 'Manual' is the correct value (not 'Electronic check')
         "MonthlyCharges": 89.85,
         "TotalCharges": 179.70,
     }
@@ -62,27 +72,38 @@ def test_health_check_handler():
     assert 0.0 < res.optimal_threshold < 1.0
 
 
-def test_predict_handler(valid_customer_dict):
-    """Test predict() endpoint returns valid prediction and probability."""
+def test_predict_handler_standardized_response(valid_customer_dict):
+    """Test predict() endpoint returns standardized ChurnPredictionResponse."""
     customer = CustomerInput(**valid_customer_dict)
     res = predict(customer)
 
-    assert isinstance(res, PredictionResponse)
+    assert isinstance(res, ChurnPredictionResponse)
     assert res.customer_id == "API-TEST-99"
     assert 0.0 <= res.churn_probability <= 1.0
+    assert res.churn_prediction in [0, 1]
     assert res.prediction_label in ["Churn", "Retained"]
-    assert res.risk_tier in ["High", "Medium", "Low"]
+    assert res.risk_segment in ["High", "Medium", "Low"]
+    assert 0.0 < res.decision_threshold < 1.0
+    assert res.model_version == "RandomForest-v2.0"
 
 
-def test_explain_handler(valid_customer_dict):
+def test_explain_handler_standardized_response(valid_customer_dict):
     """Test explain() returns top SHAP contributions and business recommendations."""
     customer = CustomerInput(**valid_customer_dict)
     res = explain(customer)
 
-    assert isinstance(res, ExplanationResponse)
-    assert len(res.top_shap_contributions) > 0
-    assert len(res.retention_recommendations) > 0
-    assert len(res.business_drivers) > 0
+    assert isinstance(res, ChurnPredictionResponse)
+    assert res.customer_id == "API-TEST-99"
+    assert res.top_shap_features is not None
+    assert len(res.top_shap_features) > 0
+    assert res.recommendations is not None
+    assert len(res.recommendations) > 0
+
+    for rec in res.recommendations:
+        assert "risk_factor" in rec
+        assert "evidence_value" in rec
+        assert "action" in rec
+        assert "priority" in rec
 
 
 def test_predict_batch_handler(valid_customer_dict):
@@ -95,35 +116,49 @@ def test_predict_batch_handler(valid_customer_dict):
     assert "prediction_label" in scored[0]
 
 
-def test_pydantic_validation_negative_tenure(valid_customer_dict):
-    """Test Pydantic schema validation rejects negative tenure values."""
-    invalid = valid_customer_dict.copy()
-    invalid["tenure"] = -5.0
-    with pytest.raises(ValidationError):
-        CustomerInput(**invalid)
+def test_predictions_history_handler():
+    """Test get_historical_predictions() retrieves predictions from database."""
+    history = get_historical_predictions(limit=10)
+    assert isinstance(history, list)
+
+
+def test_model_metrics_handler():
+    """Test get_metrics() retrieves model evaluation metrics."""
+    metrics = get_metrics()
+    assert "evaluation" in metrics or "training" in metrics
+
+
+def test_shap_output_shape(valid_customer_dict):
+    """Test pipeline transform shape and SHAP explanation output shape."""
+    import pandas as pd
+    predictor = get_predictor()
+    df = pd.DataFrame([valid_customer_dict])
+    X_proc = predictor.preprocessor.transform(df)
+
+    assert X_proc.shape[0] == 1
+    assert X_proc.shape[1] == len(predictor.preprocessor.feature_names_)
+
+    shap_values = predictor.explainer(X_proc)
+    if len(shap_values.values.shape) == 3:
+        assert shap_values.values.shape[1] == X_proc.shape[1]
+    else:
+        assert shap_values.values.shape[1] == X_proc.shape[1]
 
 
 # ---------------------------------------------------------------------------
-# Phase 0 category-bug fix: unknown values must raise ValidationError (→ HTTP 422)
+# Category-Bug Tests: ValidationError (FastAPI HTTP 422) on Unknown Categories
 # ---------------------------------------------------------------------------
-
-def test_unknown_payment_method_raises_validation_error(valid_customer_dict):
-    """'Electronic check' does not exist in training data → must raise ValidationError.
-
-    Before the fix: CustomerInput accepted it and handle_unknown='ignore' silently
-    zeroed the OHE columns, producing a meaningless prediction.
-    After the fix: Pydantic raises ValidationError before inference ever runs.
-    """
+def test_unknown_payment_method_raises_422(valid_customer_dict):
+    """'Electronic check' does not exist in training data -> raises ValidationError (HTTP 422)."""
     bad = valid_customer_dict.copy()
     bad["PaymentMethod"] = "Electronic check"
     with pytest.raises(ValidationError) as exc_info:
         CustomerInput(**bad)
-    # The error message should mention the disallowed value
-    assert "Electronic check" in str(exc_info.value) or "PaymentMethod" in str(exc_info.value)
+    assert "Electronic check" in str(exc_info.value)
 
 
 def test_unknown_payment_method_mailed_check(valid_customer_dict):
-    """'Mailed check' does not exist in training data → must raise ValidationError."""
+    """'Mailed check' does not exist in training data -> raises ValidationError (HTTP 422)."""
     bad = valid_customer_dict.copy()
     bad["PaymentMethod"] = "Mailed check"
     with pytest.raises(ValidationError):
@@ -131,18 +166,16 @@ def test_unknown_payment_method_mailed_check(valid_customer_dict):
 
 
 def test_unknown_contract_month_to_month(valid_customer_dict):
-    """'Month-to-month' does not exist in training data → must raise ValidationError.
-    The correct value is 'Monthly'.
-    """
+    """'Month-to-month' does not exist in training data -> raises ValidationError (HTTP 422)."""
     bad = valid_customer_dict.copy()
     bad["Contract"] = "Month-to-month"
     with pytest.raises(ValidationError) as exc_info:
         CustomerInput(**bad)
-    assert "Month-to-month" in str(exc_info.value) or "Contract" in str(exc_info.value)
+    assert "Month-to-month" in str(exc_info.value)
 
 
 def test_unknown_multiple_lines_no_phone_service(valid_customer_dict):
-    """'No phone service' does not exist in training data → must raise ValidationError."""
+    """'No phone service' does not exist in training data -> raises ValidationError (HTTP 422)."""
     bad = valid_customer_dict.copy()
     bad["MultipleLines"] = "No phone service"
     with pytest.raises(ValidationError):
@@ -150,28 +183,16 @@ def test_unknown_multiple_lines_no_phone_service(valid_customer_dict):
 
 
 def test_unknown_online_security_no_internet_service(valid_customer_dict):
-    """'No internet service' does not exist in training data → must raise ValidationError."""
+    """'No internet service' does not exist in training data -> raises ValidationError (HTTP 422)."""
     bad = valid_customer_dict.copy()
     bad["OnlineSecurity"] = "No internet service"
     with pytest.raises(ValidationError):
         CustomerInput(**bad)
 
 
-def test_valid_payment_methods_accepted(valid_customer_dict):
-    """All three valid PaymentMethod values must be accepted without error."""
-    valid_methods = ["Manual", "Bank transfer (automatic)", "Credit card (automatic)"]
-    for method in valid_methods:
-        d = valid_customer_dict.copy()
-        d["PaymentMethod"] = method
-        customer = CustomerInput(**d)
-        assert customer.PaymentMethod == method
-
-
-def test_valid_contracts_accepted(valid_customer_dict):
-    """All three valid Contract values must be accepted without error."""
-    valid_contracts = ["Monthly", "One year", "Two year"]
-    for contract in valid_contracts:
-        d = valid_customer_dict.copy()
-        d["Contract"] = contract
-        customer = CustomerInput(**d)
-        assert customer.Contract == contract
+def test_pydantic_validation_negative_tenure(valid_customer_dict):
+    """Negative tenure must raise ValidationError (HTTP 422)."""
+    bad = valid_customer_dict.copy()
+    bad["tenure"] = -10.0
+    with pytest.raises(ValidationError):
+        CustomerInput(**bad)

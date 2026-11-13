@@ -1,37 +1,38 @@
 """FastAPI backend service for Explainable Customer Churn Prediction.
 
 Endpoints:
-- GET  /health:             Service status, model metadata, and database readiness.
-- POST /predict:            Churn probability score, label, and risk tier.
-- POST /explain:            Full SHAP feature attribution and retention recommendations.
-- POST /predict/batch:      Batch scoring for multiple customers.
-- GET  /predictions/recent: Audit log of recent model predictions from database.
+- GET  /health:              Service health status, model metadata, database readiness.
+- POST /predict:             Standardized churn probability score, risk tier, decision threshold.
+- POST /explain:             Standardized response with local SHAP feature attributions and recommendations.
+- POST /predict/batch:       Batch scoring across multiple customer instances.
+- GET  /predictions/recent:  Audit log of recent model predictions from database.
+- GET  /predictions/history: Filterable historical predictions with risk segments and recommendations.
+- GET  /model/metrics:       Model performance benchmarks, threshold regimes, and evaluation curves.
 
-Category validation (Phase 0 fix):
+Category validation:
   Allowed values for categorical fields are loaded from models/schema.json at
-  startup. This file is generated at training time from the actual training data,
-  so the API and training always agree on valid categories.
-  Unknown values → HTTP 422 (Unprocessable Entity), never a silent zero.
+  startup. Unknown values return HTTP 422 (Unprocessable Entity), never a silent prediction.
 """
 
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
+import sys
 from typing import Any, Dict, List, Optional, Union
 
 import pandas as pd
 
 # Ensure src package is in sys.path
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.append(str(PROJECT_ROOT))
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
-from src.config import SCHEMA_FILE, logger
-from src.database import get_recent_predictions, init_database
+from src.config import MODELS_DIR, SCHEMA_FILE, logger
+from src.database import get_engine, get_prediction_history, get_recent_predictions, init_database
 from src.predict import get_predictor
 
 
@@ -40,26 +41,20 @@ from src.predict import get_predictor
 # ---------------------------------------------------------------------------
 def _load_schema() -> dict:
     if SCHEMA_FILE.exists():
-        with open(SCHEMA_FILE) as f:
+        with open(SCHEMA_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    # Return permissive empty dict if schema not yet generated (e.g. fresh checkout)
-    logger.warning(
-        f"Schema file not found at {SCHEMA_FILE}. "
-        "Category validation will be skipped until models are trained."
-    )
+    logger.warning(f"Schema file not found at {SCHEMA_FILE}.")
     return {}
 
 
 _SCHEMA: dict = _load_schema()
-
-# Build allowed-value sets for quick lookup
 _ALLOWED: dict[str, set] = {
     col: set(str(v) for v in vals) for col, vals in _SCHEMA.items()
 }
 
 
 def _validate_category(value: str, field_name: str) -> str:
-    """Raise ValueError if value is not in the training-data allowlist."""
+    """Raise ValueError if value is not in training-data allowlist."""
     allowed = _ALLOWED.get(field_name)
     if allowed and str(value) not in allowed:
         raise ValueError(
@@ -70,13 +65,13 @@ def _validate_category(value: str, field_name: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Pydantic schema
+# Pydantic Input Schemas
 # ---------------------------------------------------------------------------
 class CustomerInput(BaseModel):
     """Pydantic schema validating customer account features.
 
-    Allowed categorical values come from models/schema.json (generated at
-    training time from the actual training data). Unknown values return HTTP 422.
+    Allowed categorical values come from models/schema.json.
+    Unknown categories raise HTTP 422 Unprocessable Entity.
     """
 
     customerID: Optional[str] = Field(default="CUST-0001", description="Unique customer ID")
@@ -105,8 +100,7 @@ class CustomerInput(BaseModel):
         default=70.0, description="Total historical spend in USD (or empty string for new customers)"
     )
 
-    # --- category validators (fire after type coercion) ---
-
+    # Category field validators
     @field_validator("gender")
     @classmethod
     def validate_gender(cls, v: str) -> str:
@@ -182,15 +176,15 @@ class CustomerInput(BaseModel):
     def validate_payment_method(cls, v: str) -> str:
         return _validate_category(v, "PaymentMethod")
 
-    class Config:
-        json_schema_extra = {
+    model_config = {
+        "json_schema_extra": {
             "example": {
-                "customerID": "DEMO-789",
+                "customerID": "CUST-7788",
                 "gender": "Female",
                 "SeniorCitizen": 0,
                 "Partner": "No",
                 "Dependents": "No",
-                "tenure": 2,
+                "tenure": 2.0,
                 "PhoneService": "Yes",
                 "MultipleLines": "No",
                 "InternetService": "Fiber optic",
@@ -207,32 +201,35 @@ class CustomerInput(BaseModel):
                 "TotalCharges": 179.70,
             }
         }
+    }
 
 
-class PredictionResponse(BaseModel):
+# ---------------------------------------------------------------------------
+# Standardized Unified Response Schema (Phase 4 Requirement)
+# ---------------------------------------------------------------------------
+class ChurnPredictionResponse(BaseModel):
+    """Unified standardized response schema for /predict and /explain."""
+
     customer_id: str
     churn_probability: float
     churn_prediction: int
     prediction_label: str
-    risk_tier: str
+    risk_segment: str
     decision_threshold: float
+    model_version: str
+    top_shap_features: Optional[List[Dict[str, Any]]] = None
+    recommendations: Optional[List[Dict[str, Any]]] = None
+
+    # Backward compatibility aliases
+    risk_tier: Optional[str] = None
+    top_shap_contributions: Optional[List[Dict[str, Any]]] = None
+    business_drivers: Optional[List[str]] = None
+    retention_recommendations: Optional[List[str]] = None
 
 
-class FeatureShapContribution(BaseModel):
-    feature: str
-    shap_value: float
-
-
-class ExplanationResponse(BaseModel):
-    customer_id: str
-    churn_probability: float
-    churn_prediction: int
-    prediction_label: str
-    risk_tier: str
-    decision_threshold: float
-    top_shap_contributions: List[FeatureShapContribution]
-    business_drivers: List[str]
-    retention_recommendations: List[str]
+# Legacy response class aliases for backward compatibility with existing tests
+PredictionResponse = ChurnPredictionResponse
+ExplanationResponse = ChurnPredictionResponse
 
 
 class HealthResponse(BaseModel):
@@ -244,11 +241,11 @@ class HealthResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# FastAPI application
+# FastAPI Application Configuration
 # ---------------------------------------------------------------------------
 app = FastAPI(
     title="Explainable Customer Churn Prediction API",
-    description="Machine Learning & SHAP Explainability Service for Telco Churn",
+    description="Enterprise Machine Learning & Explainable AI Service for Telco Churn",
     version="2.0.0",
 )
 
@@ -263,15 +260,22 @@ app.add_middleware(
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 def health_check():
-    """Verify service health and return model metadata."""
+    """Verify service health, loaded model version, and database connectivity."""
     try:
         predictor = get_predictor()
+        # Verify db readiness
+        try:
+            get_engine()
+            db_status = "connected"
+        except Exception as e:
+            db_status = f"unreachable: {e}"
+
         return HealthResponse(
             status="healthy",
             model_name=type(predictor.model).__name__,
             optimal_threshold=predictor.decision_threshold,
             feature_count=len(predictor.preprocessor.feature_names_),
-            database_status="connected",
+            database_status=db_status,
         )
     except Exception as exc:
         raise HTTPException(
@@ -280,12 +284,12 @@ def health_check():
         )
 
 
-@app.post("/predict", response_model=PredictionResponse, tags=["Inference"])
+@app.post("/predict", response_model=ChurnPredictionResponse, tags=["Inference"])
 def predict(
     customer: CustomerInput,
     threshold: Optional[float] = None,
 ):
-    """Predict churn probability and classification label for a customer."""
+    """Predict churn probability and classification label for a single customer."""
     try:
         predictor = get_predictor()
         data_dict = customer.model_dump()
@@ -295,26 +299,19 @@ def predict(
             include_shap=False,
             log_to_db=True,
         )
-        return PredictionResponse(
-            customer_id=result["customer_id"],
-            churn_probability=result["churn_probability"],
-            churn_prediction=result["churn_prediction"],
-            prediction_label=result["prediction_label"],
-            risk_tier=result["risk_tier"],
-            decision_threshold=result["decision_threshold"],
-        )
+        return ChurnPredictionResponse(**result)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Prediction failed: {exc}")
 
 
-@app.post("/explain", response_model=ExplanationResponse, tags=["Explainability"])
+@app.post("/explain", response_model=ChurnPredictionResponse, tags=["Explainability"])
 def explain(
     customer: CustomerInput,
     threshold: Optional[float] = None,
 ):
-    """Predict churn and return top SHAP feature contributions and retention recommendations."""
+    """Predict churn and return top SHAP attributions and targeted retention actions."""
     try:
         predictor = get_predictor()
         data_dict = customer.model_dump()
@@ -324,20 +321,7 @@ def explain(
             include_shap=True,
             log_to_db=True,
         )
-        return ExplanationResponse(
-            customer_id=result["customer_id"],
-            churn_probability=result["churn_probability"],
-            churn_prediction=result["churn_prediction"],
-            prediction_label=result["prediction_label"],
-            risk_tier=result["risk_tier"],
-            decision_threshold=result["decision_threshold"],
-            top_shap_contributions=[
-                FeatureShapContribution(**item)
-                for item in result.get("top_shap_contributions", [])
-            ],
-            business_drivers=result.get("business_drivers", []),
-            retention_recommendations=result.get("retention_recommendations", []),
-        )
+        return ChurnPredictionResponse(**result)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except Exception as exc:
@@ -349,7 +333,7 @@ def predict_batch(
     customers: List[CustomerInput],
     threshold: Optional[float] = None,
 ):
-    """Perform batch churn prediction across multiple customer records."""
+    """Batch scoring for multiple customer instances."""
     try:
         predictor = get_predictor()
         df = pd.DataFrame([c.model_dump() for c in customers])
@@ -371,6 +355,49 @@ def get_recent_prediction_records(limit: int = 25):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Could not retrieve audit history: {exc}",
         )
+
+
+@app.get("/predictions/history", tags=["Audit"])
+def get_historical_predictions(
+    limit: int = 50,
+    risk_segment: Optional[str] = None,
+):
+    """Query prediction history with risk segment filter and structured recommendations."""
+    try:
+        segment_filter = risk_segment if isinstance(risk_segment, str) else None
+        limit_val = int(limit) if isinstance(limit, (int, float, str)) and str(limit).isdigit() else 50
+        return get_prediction_history(limit=limit_val, risk_segment=segment_filter)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Could not retrieve prediction history: {exc}",
+        )
+
+
+@app.get("/model/metrics", tags=["Model"])
+def get_metrics():
+    """Retrieve model evaluation summary, thresholds, and performance metrics."""
+    eval_file = MODELS_DIR / "evaluation_summary.json"
+    tuning_file = MODELS_DIR / "tuning_results.json"
+    training_file = MODELS_DIR / "training_summary.json"
+
+    metrics_payload = {}
+    if eval_file.exists():
+        with open(eval_file, "r", encoding="utf-8") as f:
+            metrics_payload["evaluation"] = json.load(f)
+    if tuning_file.exists():
+        with open(tuning_file, "r", encoding="utf-8") as f:
+            metrics_payload["tuning"] = json.load(f)
+    if training_file.exists():
+        with open(training_file, "r", encoding="utf-8") as f:
+            metrics_payload["training"] = json.load(f)
+
+    if not metrics_payload:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model metrics artifacts not found.",
+        )
+    return metrics_payload
 
 
 if __name__ == "__main__":
