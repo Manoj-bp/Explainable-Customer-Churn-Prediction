@@ -87,6 +87,10 @@ TEST_RATIO = 0.15
 # Cross-Validation settings
 CV_FOLDS = 5
 
+# Cost-benefit assumptions for decision threshold optimization (clearly labeled assumptions)
+RETENTION_OFFER_COST = float(os.getenv("RETENTION_OFFER_COST", 50.0))  # Assumed cost of intervention ($)
+CUSTOMER_LTV = float(os.getenv("CUSTOMER_LTV", 500.0))  # Assumed customer lifetime value ($)
+
 # Schema file (categories seen in training — built at training time)
 SCHEMA_FILE = MODELS_DIR / "schema.json"
 

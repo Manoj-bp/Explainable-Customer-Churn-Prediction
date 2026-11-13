@@ -1,0 +1,11 @@
+{
+  "optimal_f1_threshold": 0.57,
+  "recall_priority_threshold": 0.46,
+  "cost_based_threshold": 0.27,
+  "default_threshold": 0.5,
+  "cost_assumptions": {
+    "retention_offer_cost_usd": 50.0,
+    "customer_lifetime_value_usd": 500.0,
+    "note": "Declared a priori business assumptions for cost-benefit thresholding."
+  }
+}

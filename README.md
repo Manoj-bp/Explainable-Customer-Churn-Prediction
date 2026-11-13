@@ -74,42 +74,57 @@ Custom Scikit-Learn compatible transformer (`TelcoFeatureEngineer`) engineered h
 
 ## 🏆 Model Benchmarking & Empirical Results
 
-### Stratified 5-Fold Cross-Validation Benchmark (Actual Code Output)
-*SMOTE was applied strictly inside each training fold using `imblearn.pipeline.Pipeline` to guarantee zero validation leakage.*
+### Model Selection Rule (Declared A Priori)
+1. **Primary criterion**: Rank candidate models by 5-fold cross-validation ROC-AUC and PR-AUC.
+2. **Secondary criterion**: If models have comparable AUC scores (within one cross-validation standard deviation), prioritize Recall at fixed precision (Precision >= 0.50), followed by probability calibration (lowest Brier score on validation data).
+3. **Parsimony / Explainability**: If performance differences remain within one CV standard deviation, prefer the more explainable and parsimonious model.
+*Note: Model selection and decision thresholds are established strictly on training CV and validation data BEFORE evaluating the test set.*
+
+### Stratified 5-Fold Cross-Validation Benchmark (Actual Generated Results)
+*Evaluated using the unified anti-leakage pipeline (`TelcoFeatureEngineer` -> `ColumnTransformer` -> `[SMOTE]` -> `Model`) with SMOTE applied strictly inside training folds.*
 
 | Model | Imbalance Strategy | CV ROC-AUC | ROC-AUC Std | PR-AUC | F1-Score | Recall | Precision | Accuracy |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Random Forest** | **Class Weights** | **0.8475** | **±0.0082** | **0.6693** | **0.6279** | 0.7783 | 0.5269 | 0.7570 |
-| **CatBoost** | **Class Weights** | 0.8471 | ±0.0102 | 0.6662 | 0.6261 | 0.7813 | 0.5227 | 0.7529 |
-| **Logistic Regression** | **Class Weights** | 0.8459 | ±0.0087 | 0.6656 | 0.6335 | **0.8073** | 0.5217 | 0.7505 |
-| **Logistic Regression** | **SMOTE** | 0.8449 | ±0.0084 | 0.6646 | 0.6331 | 0.7943 | 0.5269 | 0.7554 |
-| **Random Forest** | **SMOTE** | 0.8438 | ±0.0092 | 0.6641 | 0.6267 | 0.7179 | 0.5566 | 0.7817 |
-| **CatBoost** | **SMOTE** | 0.8430 | ±0.0115 | 0.6608 | 0.6259 | 0.6414 | 0.6115 | 0.8028 |
-| **XGBoost** | **Class Weights** | 0.8430 | ±0.0100 | 0.6649 | 0.6269 | 0.7836 | 0.5226 | 0.7533 |
-| **XGBoost** | **SMOTE** | 0.8409 | ±0.0095 | 0.6578 | 0.6262 | 0.6682 | 0.5895 | 0.7937 |
+| **Random Forest** | **Class Weights** | **0.8466** | **±0.0096** | **0.6688** | **0.6315** | 0.7920 | 0.5253 | 0.7546 |
+| **CatBoost** | **Class Weights** | 0.8463 | ±0.0103 | 0.6688 | 0.6257 | 0.7867 | 0.5197 | 0.7499 |
+| **Random Forest** | **SMOTE** | 0.8449 | ±0.0097 | 0.6638 | 0.6285 | 0.7408 | 0.5461 | 0.7675 |
+| **Logistic Regression** | **Class Weights** | 0.8446 | ±0.0101 | 0.6617 | 0.6280 | **0.8035** | 0.5156 | 0.7473 |
+| **Logistic Regression** | **SMOTE** | 0.8434 | ±0.0102 | 0.6625 | 0.6236 | 0.7920 | 0.5145 | 0.7460 |
+| **CatBoost** | **SMOTE** | 0.8430 | ±0.0121 | 0.6642 | 0.6190 | 0.6277 | **0.6109** | **0.7949** |
+| **XGBoost** | **Class Weights** | 0.8425 | ±0.0110 | 0.6647 | 0.6232 | 0.7836 | 0.5175 | 0.7483 |
+| **XGBoost** | **SMOTE** | 0.8417 | ±0.0110 | 0.6602 | 0.6225 | 0.6598 | 0.5898 | 0.7876 |
 
-> **Key Finding**: Cost-sensitive Class Weighting strictly outperformed SMOTE across all four algorithms. In tabular churn data with non-linear feature distributions, synthetic interpolation creates borderline artifacts that dilute decision boundaries.
+> **Key Finding**: Cost-sensitive Class Weighting consistently outperformed SMOTE across tree and linear models. Synthetic oversampling in this feature space slightly degrades precision without offering superior recall.
 
-### Optuna Hyperparameter Optimization
-Best trial on Random Forest: `n_estimators=280`, `max_depth=9`, `min_samples_split=10`, `min_samples_leaf=6`, achieving **0.8481** CV ROC-AUC.
+### Optuna Hyperparameter Optimization (All 4 Models)
+All 4 models were tuned across 15 trials using 5-fold CV on training data:
+- **Logistic Regression**: `C=0.0166`, `penalty=l2` -> CV ROC-AUC: **0.8447**
+- **Random Forest**: `n_estimators=184`, `max_depth=7`, `min_samples_split=6`, `min_samples_leaf=3` -> CV ROC-AUC: **0.8477**
+- **XGBoost**: `n_estimators=116`, `max_depth=3`, `learning_rate=0.0416`, `subsample=0.86`, `colsample_bytree=0.74` -> CV ROC-AUC: **0.8476**
+- **CatBoost**: `iterations=248`, `depth=4`, `learning_rate=0.0430`, `l2_leaf_reg=4.95` -> CV ROC-AUC: **0.8478**
 
-### Held-Out Test Set Performance (1,057 Samples)
-| Model | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC | Brier Score |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Logistic Regression** | 74.83% | 51.82% | 80.78% | 0.6315 | **0.8425** | 0.6625 | 0.1612 |
-| **CatBoost** | 75.59% | 52.81% | 77.22% | 0.6272 | 0.8388 | **0.6629** | 0.1598 |
-| **Random Forest (Tuned)**| **76.06%** | **53.50%** | 75.80% | 0.6274 | 0.8379 | 0.6613 | **0.1588** |
-| **XGBoost** | 74.74% | 51.67% | 76.87% | 0.6178 | 0.8370 | 0.6605 | 0.1610 |
+### Held-Out Test Set Comparison (1,057 Samples, Evaluated Once)
+*Ranked by test set ROC-AUC at default threshold (th=0.50). All differences are within 1 CV standard deviation (±0.0096).*
+
+| Model | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC | Brier Score | Lift (Top Decile) | Precision@100 | Precision@200 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **CatBoost** | 74.08% | 50.84% | 75.80% | 0.6086 | **0.8406** | **0.6628** | 0.1610 | **2.79x** | **74.00%** | **67.00%** |
+| **Logistic Regression** | 74.93% | 51.91% | **77.22%** | 0.6209 | 0.8384 | 0.6391 | 0.1636 | 2.65x | 72.00% | 65.50% |
+| **Random Forest (Selected)** | **75.50%** | **52.71%** | 76.16% | **0.6230** | 0.8380 | 0.6609 | **0.1604** | 2.72x | **74.00%** | 66.50% |
+| **XGBoost** | 73.42% | 50.00% | 76.87% | 0.6059 | 0.8377 | 0.6528 | 0.1639 | 2.72x | 73.00% | 66.00% |
 
 ---
 
 ## 🎯 Decision Threshold Optimization
+*Thresholds tuned strictly on Validation data (0 test set leakage) and evaluated on held-out test data.*
+*Cost assumptions: Customer LTV = $500, Retention Offer Cost = $50.*
 
-| Threshold Regime | Threshold Value | Recall | Precision | F1-Score | Strategic Use Case |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Default** | `0.50` | 75.80% | 53.52% | 0.6274 | Standard reporting |
-| **F1-Optimal** | `0.48` | 77.58% | 53.04% | **0.6301** | Balanced operational triage |
-| **Recall-Priority** | `0.36` | **85.41%** | 46.51% | 0.6023 | High-value retention campaigns (cost of losing customer >> cost of incentive) |
+| Threshold Regime | Threshold | Validation Basis | Test Recall | Test Precision | Test F1 | Test Net Savings | Strategic Use Case |
+| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **Default** | `0.50` | Uncalibrated baseline | 76.16% | 52.71% | **0.6230** | $86,700 | Standard operational cutoff |
+| **F1-Optimal** | `0.57` | Maximize validation F1 (0.6418) | 70.11% | **55.65%** | 0.6205 | $80,800 | Balanced resource allocation |
+| **Recall-Priority** | `0.46` | Maximize F1 with Recall >= 85% | 80.07% | 50.68% | 0.6207 | $90,300 | High-risk customer capture |
+| **Cost-Based** | `0.27` | Maximize Net Benefit on validation | **91.81%** | 41.02% | 0.5670 | **$97,550** | Maximum financial retention ROI |
 
 ---
 

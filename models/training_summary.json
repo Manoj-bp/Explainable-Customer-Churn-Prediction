@@ -1,20 +1,97 @@
 {
-  "best_model_name": "CatBoost",
+  "model_selection_rule": "Model Selection Rule (Declared A Priori):\n1. Rank models primarily on Stratified 5-Fold Cross-Validation ROC-AUC and PR-AUC.\n2. If difference between models is within 1 CV standard deviation (1-sigma tolerance), rank by Recall at Precision >= 0.50, followed by Brier calibration score on validation data.\n3. If models remain statistically comparable within 1 CV std, prefer the more explainable model.",
+  "best_model_name": "Random Forest",
   "best_imbalance_strategy": "Class Weights",
   "best_params": {
-    "iterations": 237,
-    "depth": 6,
-    "learning_rate": 0.01820734081058099,
-    "l2_leaf_reg": 9.394229573724726
+    "n_estimators": 244,
+    "max_depth": 8,
+    "min_samples_split": 2,
+    "min_samples_leaf": 4
   },
-  "cv_top_roc_auc": 0.8466674604129407,
-  "val_metrics": {
-    "accuracy": 0.7471590909090909,
-    "precision": 0.5140997830802603,
-    "recall": 0.8464285714285714,
-    "f1": 0.6396761133603239,
-    "roc_auc": 0.8482948269513992,
-    "pr_auc": 0.648523484629834
+  "cv_top_roc_auc": 0.8466484186737133,
+  "cv_top_roc_auc_std": 0.009643354327366436,
+  "validation_metrics": {
+    "accuracy": 0.7509469696969697,
+    "precision": 0.5191011235955056,
+    "recall": 0.825,
+    "f1": 0.6372413793103449,
+    "roc_auc": 0.8463204160530191,
+    "pr_auc": 0.636081763427684,
+    "brier_score": 0.16383544232950645
+  },
+  "all_tuned_validation_metrics": {
+    "Logistic Regression": {
+      "accuracy": 0.7367424242424242,
+      "precision": 0.5021834061135371,
+      "recall": 0.8214285714285714,
+      "f1": 0.6233062330623306,
+      "roc_auc": 0.8451053939617084,
+      "pr_auc": 0.6386722392611637,
+      "brier_score": 0.1691438751259409
+    },
+    "Random Forest": {
+      "accuracy": 0.7509469696969697,
+      "precision": 0.5191011235955056,
+      "recall": 0.825,
+      "f1": 0.6372413793103449,
+      "roc_auc": 0.8463204160530191,
+      "pr_auc": 0.636081763427684,
+      "brier_score": 0.16383544232950645
+    },
+    "XGBoost": {
+      "accuracy": 0.7481060606060606,
+      "precision": 0.5150214592274678,
+      "recall": 0.8571428571428571,
+      "f1": 0.6434316353887399,
+      "roc_auc": 0.8503635861561119,
+      "pr_auc": 0.648716908645992,
+      "brier_score": 0.165676549077034
+    },
+    "CatBoost": {
+      "accuracy": 0.7481060606060606,
+      "precision": 0.5152173913043478,
+      "recall": 0.8464285714285714,
+      "f1": 0.6405405405405405,
+      "roc_auc": 0.847075202503682,
+      "pr_auc": 0.6477823703248987,
+      "brier_score": 0.1651929066379299
+    }
+  },
+  "tuning_results": {
+    "Logistic Regression": {
+      "best_params": {
+        "C": 0.2158828915848775
+      },
+      "best_cv_roc_auc": 0.8447494888756533
+    },
+    "Random Forest": {
+      "best_params": {
+        "n_estimators": 244,
+        "max_depth": 8,
+        "min_samples_split": 2,
+        "min_samples_leaf": 4
+      },
+      "best_cv_roc_auc": 0.8476602286643423
+    },
+    "XGBoost": {
+      "best_params": {
+        "n_estimators": 149,
+        "max_depth": 3,
+        "learning_rate": 0.0302212867078962,
+        "subsample": 0.747256498089996,
+        "colsample_bytree": 0.8529357633552793
+      },
+      "best_cv_roc_auc": 0.8475709264233855
+    },
+    "CatBoost": {
+      "best_params": {
+        "iterations": 158,
+        "depth": 6,
+        "learning_rate": 0.025071522277634303,
+        "l2_leaf_reg": 4.858326737063328
+      },
+      "best_cv_roc_auc": 0.8478275025627191
+    }
   },
   "features": [
     "tenure",
