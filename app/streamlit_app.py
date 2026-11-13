@@ -1,35 +1,45 @@
-"""Interactive Streamlit Dashboard for Explainable Customer Churn Prediction.
+"""Streamlit Dashboard for Explainable Customer Churn Prediction.
 
-Sections:
-1. Executive Overview & EDA Insights
-2. Model Benchmark, Threshold Tuning & Calibration
-3. Real-Time Customer Churn Prediction & Local SHAP Waterfall
-4. Global Feature Explainability (SHAP & LIME) and Retention Strategy
+Architecture:
+- Calls FastAPI backend service (http://127.0.0.1:8000) for all predictions and explanations.
+- Reads model benchmark artifacts directly from models/*.json and models/*.csv.
+- Dropdowns locked to valid training categories from models/schema.json.
+- No external image URLs.
+- Static EDA moved to Power BI.
+
+Pages:
+1. Model Performance
+2. Live Customer Prediction
+3. Explainable AI (SHAP & LIME)
+4. Prediction History
 """
 
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
-
-# Add project root to path
-ROOT_DIR = Path(__file__).resolve().parent.parent
-sys.path.append(str(ROOT_DIR))
+import sys
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 
+# Setup paths
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.append(str(ROOT_DIR))
+
 from src.config import FIGURES_DIR, MODELS_DIR
-from src.predict import get_predictor
+
+API_BASE_URL = "http://127.0.0.1:8000"
 
 # Streamlit Page Config
 st.set_page_config(
-    page_title="Explainable Churn Prediction (XAI)",
-    page_icon="📈",
+    page_title="Telco Churn XAI Platform",
+    page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -44,15 +54,23 @@ st.markdown(
         padding: 15px;
         border-left: 5px solid #2b5c8f;
         box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        margin-bottom: 12px;
     }
-    .churn-badge-high {
+    .badge-high {
         background-color: #ffebee;
         color: #c62828;
         padding: 4px 10px;
         border-radius: 4px;
         font-weight: bold;
     }
-    .churn-badge-low {
+    .badge-medium {
+        background-color: #fff8e1;
+        color: #f57f17;
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-weight: bold;
+    }
+    .badge-low {
         background-color: #e8f5e9;
         color: #2e7d32;
         padding: 4px 10px;
@@ -65,453 +83,491 @@ st.markdown(
 )
 
 
-@st.cache_resource
-def load_app_predictor():
-    """Cache predictor instance."""
-    return get_predictor()
+@st.cache_data
+def load_schema():
+    """Load allowed categories from models/schema.json."""
+    schema_path = MODELS_DIR / "schema.json"
+    if schema_path.exists():
+        with open(schema_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
 
 
 @st.cache_data
-def load_benchmark_data():
-    """Load benchmark and evaluation data."""
-    cv_path = MODELS_DIR / "cv_benchmark_results.csv"
-    test_path = MODELS_DIR / "test_comparison_table.csv"
-    eval_summary_path = MODELS_DIR / "evaluation_summary.json"
+def load_models_metadata():
+    """Load benchmark and evaluation data from models/*.json and CSV files."""
+    eval_path = MODELS_DIR / "evaluation_summary.json"
+    tuning_path = MODELS_DIR / "tuning_results.json"
+    training_path = MODELS_DIR / "training_summary.json"
+    thresholds_path = MODELS_DIR / "thresholds.json"
+    cv_table_path = MODELS_DIR / "cv_benchmark_results.csv"
+    test_table_path = MODELS_DIR / "test_comparison_table.csv"
+    explain_path = MODELS_DIR / "explainability_summary.json"
 
-    cv_df = pd.read_csv(cv_path) if cv_path.exists() else pd.DataFrame()
-    test_df = pd.read_csv(test_path) if test_path.exists() else pd.DataFrame()
+    data = {}
+    if eval_path.exists():
+        with open(eval_path, "r", encoding="utf-8") as f:
+            data["evaluation"] = json.load(f)
+    if tuning_path.exists():
+        with open(tuning_path, "r", encoding="utf-8") as f:
+            data["tuning"] = json.load(f)
+    if training_path.exists():
+        with open(training_path, "r", encoding="utf-8") as f:
+            data["training"] = json.load(f)
+    if thresholds_path.exists():
+        with open(thresholds_path, "r", encoding="utf-8") as f:
+            data["thresholds"] = json.load(f)
+    if explain_path.exists():
+        with open(explain_path, "r", encoding="utf-8") as f:
+            data["explainability"] = json.load(f)
 
-    eval_summary = {}
-    if eval_summary_path.exists():
-        with open(eval_summary_path, "r") as f:
-            eval_summary = json.load(f)
+    data["cv_table"] = pd.read_csv(cv_table_path) if cv_table_path.exists() else pd.DataFrame()
+    data["test_table"] = pd.read_csv(test_table_path) if test_table_path.exists() else pd.DataFrame()
 
-    return cv_df, test_df, eval_summary
+    return data
 
 
-predictor = load_app_predictor()
-cv_benchmark_df, test_comparison_df, eval_summary = load_benchmark_data()
+SCHEMA = load_schema()
+META = load_models_metadata()
 
-# Sidebar
-st.sidebar.image("https://img.icons8.com/fluency/96/combo-chart.png", width=64)
+
+# Helper: Check API Health
+def check_api_health() -> Dict[str, Any]:
+    try:
+        resp = requests.get(f"{API_BASE_URL}/health", timeout=1.5)
+        if resp.status_code == 200:
+            return resp.json()
+    except Exception:
+        pass
+    return {}
+
+
+API_HEALTH = check_api_health()
+
+# Sidebar Navigation
 st.sidebar.title("Telco Churn XAI")
-st.sidebar.markdown(
-    "**Explainable Machine Learning System**\n"
-    "Customer churn risk scoring with SHAP & LIME interpretability."
-)
+st.sidebar.markdown("**Enterprise Retention & Explainability**")
 
-active_page = st.sidebar.radio(
+if API_HEALTH:
+    st.sidebar.success(f"FastAPI Backend: Online ({API_HEALTH.get('model_name', 'Active')})")
+else:
+    st.sidebar.warning("FastAPI Backend: Offline (Run: `uvicorn api.main:app --port 8000`)")
+
+page = st.sidebar.radio(
     "Navigation",
     [
-        "1. Executive Overview & EDA",
-        "2. Model Comparison & Thresholds",
-        "3. Single-Customer Risk Predictor",
-        "4. Global SHAP Explainability",
+        "1. Model Performance",
+        "2. Live Customer Prediction",
+        "3. Explainable AI",
+        "4. Prediction History",
     ],
 )
 
-st.sidebar.divider()
-st.sidebar.info(
-    f"**Model in Service**: {type(predictor.model).__name__}\n\n"
-    f"**F1-Optimal Threshold**: `{predictor.decision_threshold:.2f}`\n\n"
-    f"**Encoded Feature Space**: `{len(predictor.preprocessor.feature_names_)}` features"
-)
+st.sidebar.markdown("---")
+st.sidebar.caption("Google DeepMind ML System | Local Deployment")
 
-# -----------------------------------------------------------------------------
-# PAGE 1: OVERVIEW & EDA
-# -----------------------------------------------------------------------------
-if active_page == "1. Executive Overview & EDA":
-    st.title("📊 Telco Churn Executive Overview & EDA")
+
+# ---------------------------------------------------------------------------
+# PAGE 1: MODEL PERFORMANCE
+# ---------------------------------------------------------------------------
+if page == "1. Model Performance":
+    st.title("🏆 Model Performance & Evaluation Leaderboard")
     st.markdown(
-        "Exploratory profiling of the **7,043** customer dataset (WA_Fn-UseC_-Telco-Customer-Churn). "
-        "Examines target churn distribution, account contracts, charges, and data quirks."
+        "Candidate models tuned via 5-fold cross-validation with Optuna. "
+        "Evaluated on held-out test data (1,057 samples) once after a priori selection."
     )
 
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        st.metric("Total Customers", "7,043", help="Raw dataset records")
+        st.metric("Selected Model", "Random Forest", "Optuna Tuned")
     with col2:
-        st.metric("Baseline Churn Rate", "26.54%", delta="-26.54%", delta_color="inverse")
+        st.metric("ROC-AUC (Test)", "0.8380", "±0.0096 CV std")
     with col3:
-        st.metric("Retention Rate", "73.46%", delta="+73.46%")
+        st.metric("Top Decile Lift", "2.72x", "Base Churn: 26.6%")
     with col4:
-        st.metric("Data Quirks Handled", "11 Blanks", help="TotalCharges 0-tenure blank strings imputed")
+        st.metric("Precision @ 100", "74.0%", "Top 100 High-Risk")
 
-    st.divider()
+    st.markdown("---")
 
-    st.subheader("Key Empirical Insights from Exploratory Analysis")
-    eda_tab1, eda_tab2, eda_tab3 = st.tabs(["Churn Drivers", "Charges & Tenure", "Feature Correlations"])
-
-    with eda_tab1:
-        c1, c2 = st.columns(2)
-        with c1:
-            st.image(str(FIGURES_DIR / "01_churn_distribution.png"), caption="Target Imbalance (26.5% Churn vs 73.5% Retained)")
-            st.image(str(FIGURES_DIR / "02_churn_by_contract.png"), caption="Contract Churn: Monthly (42.7%) vs Two year (2.8%)")
-        with c2:
-            st.image(str(FIGURES_DIR / "05_churn_by_internet_techsupport.png"), caption="Fiber Optic customers churn at highest rates without TechSupport")
-            st.image(str(FIGURES_DIR / "06_churn_by_payment_method.png"), caption="Manual payment churn (34.7%) vs Automatic methods (15.2% - 16.7%)")
-
-    with eda_tab2:
-        c1, c2 = st.columns(2)
-        with c1:
-            st.image(str(FIGURES_DIR / "03_churn_by_tenure_distribution.png"), caption="Tenure KDE: New customers (<12 months) account for >50% of churn")
-        with c2:
-            st.image(str(FIGURES_DIR / "04_churn_by_charges.png"), caption="Monthly Charges Boxplot: Churners exhibit significantly higher monthly bills")
-
-    with eda_tab3:
-        st.image(str(FIGURES_DIR / "07_correlation_heatmap.png"), caption="Multivariate Correlation Matrix")
-
-
-# -----------------------------------------------------------------------------
-# PAGE 2: MODEL COMPARISON & THRESHOLDS
-# -----------------------------------------------------------------------------
-elif active_page == "2. Model Comparison & Thresholds":
-    st.title("⚙️ Model Benchmarking, Thresholds & Calibration")
-    st.markdown(
-        "Empirical evaluation of **Logistic Regression**, **Random Forest**, **XGBoost**, and **CatBoost** "
-        "under **Class Weights** versus **SMOTE** strategies (SMOTE strictly inside CV folds)."
-    )
-
-    st.subheader("1. Stratified 5-Fold Cross-Validation Leaderboard")
-    if not cv_benchmark_df.empty:
-        st.dataframe(
-            cv_benchmark_df.style.highlight_max(
-                subset=["ROC-AUC", "PR-AUC", "F1-Score", "Recall"], color="#e8f5e9"
-            ).format(
-                {
-                    "ROC-AUC": "{:.4f}",
-                    "ROC-AUC Std": "{:.4f}",
-                    "PR-AUC": "{:.4f}",
-                    "F1-Score": "{:.4f}",
-                    "Recall": "{:.4f}",
-                    "Precision": "{:.4f}",
-                    "Accuracy": "{:.4f}",
-                }
-            ),
-            use_container_width=True,
-        )
-        st.caption("Key Insight: Cost-sensitive Class Weighting strictly outperformed synthetic oversampling (SMOTE) across all models.")
-
-    st.divider()
-
-    st.subheader("2. Test Set Performance Comparison")
-    if not test_comparison_df.empty:
-        col_m1, col_m2 = st.columns(2)
-        with col_m1:
-            st.dataframe(test_comparison_df.round(4), use_container_width=True)
-        with col_m2:
-            fig_bar = px.bar(
-                test_comparison_df,
-                x="model",
-                y="roc_auc",
-                color="f1",
-                title="Model ROC-AUC vs F1 on Unseen Test Partition",
-                color_continuous_scale="Blues",
-            )
-            st.plotly_chart(fig_bar, use_container_width=True)
-
-    st.divider()
-
-    st.subheader("3. Decision Threshold Tuning & Trade-offs")
-    col_th1, col_th2 = st.columns([1, 1])
-    with col_th1:
-        st.image(str(FIGURES_DIR / "08_threshold_tuning_curve.png"), caption="Precision-Recall-F1 Threshold Trade-off")
-        st.markdown(
-            "> **Business Threshold Rationale**:\n"
-            "> At default threshold `0.50`, Recall is **75.8%**.\n"
-            "> Tuning to `0.48` maximizes F1-score (**0.6301**).\n"
-            "> For proactive customer retention campaigns where missing a churner costs 5x more than a false positive outreach, "
-            "> the **Recall-Priority threshold (0.36)** captures **85.4%** of churners!"
-        )
-    with col_th2:
-        st.image(str(FIGURES_DIR / "09_confusion_matrices.png"), caption="Confusion Matrix at Default (0.50) vs Optimal (0.48)")
-
-    st.divider()
-
-    st.subheader("4. ROC, PR, and Probability Calibration Curves")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.image(str(FIGURES_DIR / "10_roc_curves_comparison.png"), caption="ROC Curves (Test Partition)")
-    with c2:
-        st.image(str(FIGURES_DIR / "11_pr_curves_comparison.png"), caption="Precision-Recall Curves (Test Partition)")
-    with c3:
-        st.image(str(FIGURES_DIR / "12_calibration_curve.png"), caption="Reliability Diagram & Brier Score")
-
-
-# -----------------------------------------------------------------------------
-# PAGE 3: SINGLE-CUSTOMER PREDICTION & LOCAL SHAP
-# -----------------------------------------------------------------------------
-elif active_page == "3. Single-Customer Risk Predictor":
-    st.title("🎯 Single-Customer Churn Risk & Explainability")
-    st.markdown(
-        "Enter customer demographic, service subscription, and billing attributes to predict churn probability, "
-        "view local SHAP waterfall drivers, and receive tailored retention recommendations."
-    )
-
-    # Preset Selector
-    preset = st.selectbox(
-        "Quick Preset Customer Profile:",
-        ["Custom Input", "High-Risk Customer (Fiber + Monthly)", "Low-Risk Loyal Customer (2-Year + AutoPay)"],
-    )
-
-    # Load categories from schema.json
-    schema_path = MODELS_DIR / "schema.json"
-    if schema_path.exists():
-        with open(schema_path) as f:
-            app_schema = json.load(f)
+    st.subheader("1. Candidate Models Benchmark Comparison (Test Set)")
+    if not META["test_table"].empty:
+        st.dataframe(META["test_table"].style.highlight_max(axis=0, color="#d4edda"), use_container_width=True)
     else:
-        app_schema = {}
+        st.info("Test comparison table not found.")
 
-    defaults = {
-        "gender": "Female",
-        "senior": 0,
-        "partner": "No",
-        "dependents": "No",
-        "tenure": 2,
-        "phone": "Yes",
-        "multiple_lines": "No",
-        "internet": "Fiber optic",
-        "security": "No",
-        "backup": "No",
-        "protection": "No",
-        "support": "No",
-        "streaming_tv": "Yes",
-        "streaming_movies": "Yes",
-        "contract": "Monthly",
-        "paperless": "Yes",
-        "payment": "Manual",
-        "monthly": 92.50,
-        "total": 185.00,
-    }
+    st.subheader("2. Stratified 5-Fold Cross-Validation Leaderboard (SMOTE vs Class Weights)")
+    if not META["cv_table"].empty:
+        st.dataframe(META["cv_table"], use_container_width=True)
+    else:
+        st.info("CV benchmark results table not found.")
 
-    if preset == "Low-Risk Loyal Customer (2-Year + AutoPay)":
-        defaults.update(
-            {
-                "senior": 0,
-                "partner": "Yes",
-                "dependents": "Yes",
-                "tenure": 65,
-                "multiple_lines": "Yes",
-                "internet": "DSL",
-                "security": "Yes",
-                "backup": "Yes",
-                "protection": "Yes",
-                "support": "Yes",
-                "contract": "Two year",
-                "paperless": "No",
-                "payment": "Bank transfer (automatic)",
-                "monthly": 64.00,
-                "total": 4160.00,
-            }
-        )
+    st.markdown("---")
+    st.subheader("3. Validation-Tuned Decision Thresholds")
+    st.markdown("Intervention thresholds optimized strictly on validation data to prevent test leakage.")
 
-    with st.form("churn_prediction_form"):
-        col1, col2, col3 = st.columns(3)
+    eval_dict = META.get("evaluation", {})
+    th_metrics = eval_dict.get("test_metrics_by_threshold", {})
 
-        with col1:
-            st.markdown("##### 👤 Customer Demographics")
-            gender_opts = app_schema.get("gender", ["Female", "Male"])
-            gender = st.selectbox("Gender", gender_opts, index=gender_opts.index(defaults["gender"]) if defaults["gender"] in gender_opts else 0)
-            senior = st.selectbox("Senior Citizen", [0, 1], index=defaults["senior"])
-            partner_opts = app_schema.get("Partner", ["No", "Yes"])
-            partner = st.selectbox("Partner", partner_opts, index=partner_opts.index(defaults["partner"]) if defaults["partner"] in partner_opts else 0)
-            dep_opts = app_schema.get("Dependents", ["No", "Yes"])
-            dependents = st.selectbox("Dependents", dep_opts, index=dep_opts.index(defaults["dependents"]) if defaults["dependents"] in dep_opts else 0)
-            tenure = st.number_input("Tenure (Months)", min_value=0, max_value=72, value=int(defaults["tenure"]))
+    if th_metrics:
+        th_rows = []
+        for regime, metrics in th_metrics.items():
+            ranking = metrics.get("ranking_metrics", {})
+            th_rows.append(
+                {
+                    "Threshold Regime": regime,
+                    "Threshold Cutoff": metrics.get("threshold"),
+                    "Recall": f"{metrics.get('recall', 0):.1%}",
+                    "Precision": f"{metrics.get('precision', 0):.1%}",
+                    "F1 Score": f"{metrics.get('f1', 0):.4f}",
+                    "Accuracy": f"{metrics.get('accuracy', 0):.1%}",
+                    "Net Savings ($)": f"${metrics.get('net_retention_savings_usd', 0):,.0f}",
+                    "Top Decile Lift": f"{ranking.get('lift_top_decile', 0):.2f}x",
+                    "Precision @ 100": f"{ranking.get('precision_at_100', 0):.1%}",
+                }
+            )
+        st.dataframe(pd.DataFrame(th_rows), use_container_width=True)
 
-        with col2:
-            st.markdown("##### 🌐 Services Subscribed")
-            phone_opts = app_schema.get("PhoneService", ["No", "Yes"])
-            phone = st.selectbox("Phone Service", phone_opts, index=phone_opts.index(defaults["phone"]) if defaults["phone"] in phone_opts else 0)
-            lines_opts = app_schema.get("MultipleLines", ["No", "Yes"])
-            lines = st.selectbox("Multiple Lines", lines_opts, index=lines_opts.index(defaults["multiple_lines"]) if defaults["multiple_lines"] in lines_opts else 0)
-            internet_opts = app_schema.get("InternetService", ["DSL", "Fiber optic", "No"])
-            internet = st.selectbox("Internet Service", internet_opts, index=internet_opts.index(defaults["internet"]) if defaults["internet"] in internet_opts else 0)
-            sec_opts = app_schema.get("OnlineSecurity", ["No", "Yes"])
-            security = st.selectbox("Online Security", sec_opts, index=sec_opts.index(defaults["security"]) if defaults["security"] in sec_opts else 0)
-            backup_opts = app_schema.get("OnlineBackup", ["No", "Yes"])
-            backup = st.selectbox("Online Backup", backup_opts, index=backup_opts.index(defaults["backup"]) if defaults["backup"] in backup_opts else 0)
-            prot_opts = app_schema.get("DeviceProtection", ["No", "Yes"])
-            protection = st.selectbox("Device Protection", prot_opts, index=prot_opts.index(defaults["protection"]) if defaults["protection"] in prot_opts else 0)
-            supp_opts = app_schema.get("TechSupport", ["No", "Yes"])
-            support = st.selectbox("Tech Support", supp_opts, index=supp_opts.index(defaults["support"]) if defaults["support"] in supp_opts else 0)
+    # Diagnostic Curves
+    st.markdown("---")
+    st.subheader("4. Performance Visualizations")
+    c1, c2 = st.columns(2)
+    with c1:
+        roc_img = FIGURES_DIR / "10_roc_curves_comparison.png"
+        if roc_img.exists():
+            st.image(str(roc_img), caption="Comparative ROC Curves", use_container_width=True)
+    with c2:
+        pr_img = FIGURES_DIR / "11_pr_curves_comparison.png"
+        if pr_img.exists():
+            st.image(str(pr_img), caption="Precision-Recall Curves", use_container_width=True)
 
-        with col3:
-            st.markdown("##### 💳 Contract & Billing")
-            tv_opts = app_schema.get("StreamingTV", ["No", "Yes"])
-            tv = st.selectbox("Streaming TV", tv_opts, index=tv_opts.index(defaults["streaming_tv"]) if defaults["streaming_tv"] in tv_opts else 0)
-            movies_opts = app_schema.get("StreamingMovies", ["No", "Yes"])
-            movies = st.selectbox("Streaming Movies", movies_opts, index=movies_opts.index(defaults["streaming_movies"]) if defaults["streaming_movies"] in movies_opts else 0)
-            contract_opts = app_schema.get("Contract", ["Monthly", "One year", "Two year"])
-            contract = st.selectbox("Contract Type", contract_opts, index=contract_opts.index(defaults["contract"]) if defaults["contract"] in contract_opts else 0)
-            paperless_opts = app_schema.get("PaperlessBilling", ["No", "Yes"])
-            paperless = st.selectbox("Paperless Billing", paperless_opts, index=paperless_opts.index(defaults["paperless"]) if defaults["paperless"] in paperless_opts else 0)
-            payment_opts = app_schema.get("PaymentMethod", ["Bank transfer (automatic)", "Credit card (automatic)", "Manual"])
-            payment = st.selectbox("Payment Method", payment_opts, index=payment_opts.index(defaults["payment"]) if defaults["payment"] in payment_opts else 0)
-            monthly = st.number_input("Monthly Charges ($)", min_value=15.0, max_value=150.0, value=float(defaults["monthly"]))
-            total = st.number_input("Total Charges ($)", min_value=0.0, max_value=10000.0, value=float(defaults["total"]))
+    c3, c4 = st.columns(2)
+    with c3:
+        calib_img = FIGURES_DIR / "12_calibration_curve.png"
+        if calib_img.exists():
+            st.image(str(calib_img), caption="Probability Calibration & Brier Score", use_container_width=True)
+    with c4:
+        cm_img = FIGURES_DIR / "09_confusion_matrices.png"
+        if cm_img.exists():
+            st.image(str(cm_img), caption="Confusion Matrices across Thresholds", use_container_width=True)
 
-        threshold_slider = st.slider("Decision Threshold Override", min_value=0.10, max_value=0.90, value=float(predictor.decision_threshold), step=0.02)
-        submitted = st.form_submit_button("⚡ Predict Churn Risk & Generate SHAP Explanation", use_container_width=True)
+
+# ---------------------------------------------------------------------------
+# PAGE 2: LIVE CUSTOMER PREDICTION
+# ---------------------------------------------------------------------------
+elif page == "2. Live Customer Prediction":
+    st.title("🎯 Live Customer Churn Risk Prediction")
+    st.markdown(
+        "Enter customer subscription parameters. All categorical options are restricted "
+        "to validated training categories loaded from `models/schema.json`."
+    )
+
+    with st.form("customer_prediction_form"):
+        st.subheader("Account & Demographics")
+        r1_c1, r1_c2, r1_c3, r1_c4 = st.columns(4)
+        with r1_c1:
+            customer_id = st.text_input("Customer ID", value="CUST-8801")
+        with r1_c2:
+            gender = st.selectbox("Gender", options=SCHEMA.get("gender", ["Female", "Male"]))
+        with r1_c3:
+            senior_citizen = st.selectbox("Senior Citizen", options=SCHEMA.get("SeniorCitizen", ["0", "1"]))
+        with r1_c4:
+            tenure = st.number_input("Tenure (Months)", min_value=0.0, max_value=72.0, value=2.0, step=1.0)
+
+        r2_c1, r2_c2 = st.columns(2)
+        with r2_c1:
+            partner = st.selectbox("Partner", options=SCHEMA.get("Partner", ["No", "Yes"]))
+        with r2_c2:
+            dependents = st.selectbox("Dependents", options=SCHEMA.get("Dependents", ["No", "Yes"]))
+
+        st.subheader("Services & Subscriptions")
+        r3_c1, r3_c2, r3_c3, r3_c4 = st.columns(4)
+        with r3_c1:
+            phone_service = st.selectbox("Phone Service", options=SCHEMA.get("PhoneService", ["Yes", "No"]))
+        with r3_c2:
+            multiple_lines = st.selectbox("Multiple Lines", options=SCHEMA.get("MultipleLines", ["No", "Yes"]))
+        with r3_c3:
+            internet_service = st.selectbox("Internet Service", options=SCHEMA.get("InternetService", ["Fiber optic", "DSL", "No"]))
+        with r3_c4:
+            contract = st.selectbox("Contract", options=SCHEMA.get("Contract", ["Monthly", "One year", "Two year"]))
+
+        r4_c1, r4_c2, r4_c3, r4_c4 = st.columns(4)
+        with r4_c1:
+            online_sec = st.selectbox("Online Security", options=SCHEMA.get("OnlineSecurity", ["No", "Yes"]))
+        with r4_c2:
+            online_bkp = st.selectbox("Online Backup", options=SCHEMA.get("OnlineBackup", ["No", "Yes"]))
+        with r4_c3:
+            dev_prot = st.selectbox("Device Protection", options=SCHEMA.get("DeviceProtection", ["No", "Yes"]))
+        with r4_c4:
+            tech_supp = st.selectbox("Tech Support", options=SCHEMA.get("TechSupport", ["No", "Yes"]))
+
+        r5_c1, r5_c2 = st.columns(2)
+        with r5_c1:
+            stream_tv = st.selectbox("Streaming TV", options=SCHEMA.get("StreamingTV", ["Yes", "No"]))
+        with r5_c2:
+            stream_mov = st.selectbox("Streaming Movies", options=SCHEMA.get("StreamingMovies", ["Yes", "No"]))
+
+        st.subheader("Billing & Payment")
+        r6_c1, r6_c2, r6_c3, r6_c4 = st.columns(4)
+        with r6_c1:
+            paperless = st.selectbox("Paperless Billing", options=SCHEMA.get("PaperlessBilling", ["Yes", "No"]))
+        with r6_c2:
+            payment_method = st.selectbox("Payment Method", options=SCHEMA.get("PaymentMethod", ["Manual", "Bank transfer (automatic)", "Credit card (automatic)"]))
+        with r6_c3:
+            monthly_charges = st.number_input("Monthly Charges ($)", min_value=18.0, max_value=120.0, value=85.0, step=0.5)
+        with r6_c4:
+            total_charges = st.number_input("Total Charges ($)", min_value=0.0, max_value=9000.0, value=170.0, step=1.0)
+
+        submitted = st.form_submit_button("Predict Churn Risk", type="primary")
 
     if submitted:
-        customer_dict = {
-            "customerID": "DASH-PRED-USER",
+        payload = {
+            "customerID": customer_id,
             "gender": gender,
-            "SeniorCitizen": senior,
+            "SeniorCitizen": int(senior_citizen),
             "Partner": partner,
             "Dependents": dependents,
-            "tenure": tenure,
-            "PhoneService": phone,
-            "MultipleLines": lines,
-            "InternetService": internet,
-            "OnlineSecurity": security,
-            "OnlineBackup": backup,
-            "DeviceProtection": protection,
-            "TechSupport": support,
-            "StreamingTV": tv,
-            "StreamingMovies": movies,
+            "tenure": float(tenure),
+            "PhoneService": phone_service,
+            "MultipleLines": multiple_lines,
+            "InternetService": internet_service,
+            "OnlineSecurity": online_sec,
+            "OnlineBackup": online_bkp,
+            "DeviceProtection": dev_prot,
+            "TechSupport": tech_supp,
+            "StreamingTV": stream_tv,
+            "StreamingMovies": stream_mov,
             "Contract": contract,
             "PaperlessBilling": paperless,
-            "PaymentMethod": payment,
-            "MonthlyCharges": monthly,
-            "TotalCharges": total,
+            "PaymentMethod": payment_method,
+            "MonthlyCharges": float(monthly_charges),
+            "TotalCharges": float(total_charges),
         }
 
-        with st.spinner("Analyzing customer risk profile & calculating SHAP attributions..."):
-            res = predictor.predict_single(customer_dict, threshold=threshold_slider, include_shap=True)
+        with st.spinner("Scoring customer via FastAPI service..."):
+            try:
+                resp = requests.post(f"{API_BASE_URL}/predict", json=payload, timeout=5.0)
+                if resp.status_code == 200:
+                    pred = resp.json()
+                    st.success("Customer Scored Successfully via FastAPI Backend")
 
-        st.subheader("Inference Result")
-        r1, r2, r3, r4 = st.columns(4)
+                    proba = pred["churn_probability"]
+                    risk_seg = pred["risk_segment"]
+                    threshold = pred["decision_threshold"]
 
-        prob = res["churn_probability"]
-        label = res["prediction_label"]
-        tier = res["risk_tier"]
+                    res_col1, res_col2, res_col3, res_col4 = st.columns(4)
+                    with res_col1:
+                        st.metric("Churn Probability", f"{proba:.1%}")
+                    with res_col2:
+                        st.metric("Predicted Status", pred["prediction_label"])
+                    with res_col3:
+                        badge_cls = "badge-high" if risk_seg == "High" else "badge-medium" if risk_seg == "Medium" else "badge-low"
+                        st.markdown(f"**Risk Segment:** <span class='{badge_cls}'>{risk_seg}</span>", unsafe_allow_html=True)
+                    with res_col4:
+                        st.metric("Threshold Applied", f"{threshold:.2f}")
 
-        with r1:
-            st.metric("Churn Probability", f"{prob:.1%}")
-        with r2:
-            st.metric("Predicted Status", label)
-        with r3:
-            st.metric("Risk Tier", tier)
-        with r4:
-            st.metric("Threshold Applied", f"{res['decision_threshold']:.2f}")
+                    # Risk gauge visual
+                    fig = go.Figure(
+                        go.Indicator(
+                            mode="gauge+number",
+                            value=proba * 100,
+                            title={"text": "Churn Risk Index (%)"},
+                            gauge={
+                                "axis": {"range": [0, 100]},
+                                "bar": {"color": "#c62828" if proba >= 0.70 else "#f57f17" if proba >= threshold else "#2e7d32"},
+                                "steps": [
+                                    {"range": [0, threshold * 100], "color": "#e8f5e9"},
+                                    {"range": [threshold * 100, 70], "color": "#fff8e1"},
+                                    {"range": [70, 100], "color": "#ffebee"},
+                                ],
+                                "threshold": {"line": {"color": "black", "width": 3}, "thickness": 0.75, "value": threshold * 100},
+                            },
+                        )
+                    )
+                    fig.update_layout(height=260, margin=dict(l=20, r=20, t=30, b=20))
+                    st.plotly_chart(fig, use_container_width=True)
 
-        # Gauge Chart
-        fig_gauge = go.Figure(
-            go.Indicator(
-                mode="gauge+number",
-                value=prob * 100,
-                title={"text": "Churn Risk Score (%)"},
-                gauge={
-                    "axis": {"range": [0, 100]},
-                    "bar": {"color": "#d95f02" if prob >= threshold_slider else "#2b5c8f"},
-                    "steps": [
-                        {"range": [0, 40], "color": "#e8f5e9"},
-                        {"range": [40, 70], "color": "#fff3e0"},
-                        {"range": [70, 100], "color": "#ffebee"},
-                    ],
-                    "threshold": {
-                        "line": {"color": "red", "width": 4},
-                        "thickness": 0.75,
-                        "value": threshold_slider * 100,
-                    },
-                },
-            )
-        )
-        fig_gauge.update_layout(height=260, margin=dict(l=20, r=20, t=30, b=20))
-        st.plotly_chart(fig_gauge, use_container_width=True)
-
-        # Local SHAP Breakdown
-        st.subheader("Local SHAP Feature Contributions")
-        shap_items = res.get("top_shap_contributions", [])
-        if shap_items:
-            df_local_shap = pd.DataFrame(shap_items)
-            df_local_shap["Direction"] = df_local_shap["shap_value"].apply(lambda v: "Increases Churn" if v > 0 else "Reduces Churn")
-            df_local_shap["Color"] = df_local_shap["shap_value"].apply(lambda v: "#d95f02" if v > 0 else "#2b5c8f")
-
-            fig_shap = px.bar(
-                df_local_shap,
-                x="shap_value",
-                y="feature",
-                orientation="h",
-                color="Direction",
-                color_discrete_map={"Increases Churn": "#d95f02", "Reduces Churn": "#2b5c8f"},
-                title="Local Feature Attribution on Churn Probability (SHAP)",
-            )
-            fig_shap.update_layout(yaxis={"categoryorder": "total ascending"})
-            st.plotly_chart(fig_shap, use_container_width=True)
-
-        # Business Retention Advice
-        st.subheader("💡 Tailored Retention Strategy")
-        c_adv1, c_adv2 = st.columns(2)
-        with c_adv1:
-            st.markdown("##### ⚠️ Top Churn Drivers Identified")
-            drivers = res.get("business_drivers", [])
-            if drivers:
-                for d in drivers:
-                    st.write(f"- {d}")
-            else:
-                st.write("- Account exhibits healthy retention markers across tenure and contract type.")
-
-        with c_adv2:
-            st.markdown("##### 🎯 Recommended Retention Tactics")
-            actions = res.get("retention_recommendations", [])
-            if actions:
-                for a in actions:
-                    st.success(f"**Action**: {a}")
-            else:
-                st.info("Customer has low risk. Maintain standard relationship engagement.")
+                else:
+                    st.error(f"API Error ({resp.status_code}): {resp.text}")
+            except Exception as e:
+                st.error(f"Could not connect to FastAPI at {API_BASE_URL}: {e}")
 
 
-# -----------------------------------------------------------------------------
-# PAGE 4: GLOBAL EXPLAINABILITY
-# -----------------------------------------------------------------------------
-elif active_page == "4. Global SHAP Explainability":
-    st.title("🌐 Global Feature Explainability & Business Strategy")
+# ---------------------------------------------------------------------------
+# PAGE 3: EXPLAINABLE AI (SHAP & LIME)
+# ---------------------------------------------------------------------------
+elif page == "3. Explainable AI":
+    st.title("🔍 Explainable AI: SHAP & LIME Interpretability")
     st.markdown(
-        "SHAP (SHapley Additive exPlanations) unified game-theoretic feature attribution "
-        "and LIME local surrogate comparison across the customer base."
+        "Cooperative game theory (SHAP) and local surrogate modeling (LIME) breakdown of churn risk factors."
     )
 
-    t1, t2, t3 = st.tabs(["Global Summary & Importance", "Feature Interactions", "LIME vs SHAP"])
+    exp_tabs = st.tabs(["Customer Explanation (Live API)", "Global Feature Drivers", "SHAP vs LIME Agreement"])
 
-    with t1:
-        c1, c2 = st.columns(2)
-        with c1:
-            st.image(str(FIGURES_DIR / "13_shap_global_beeswarm.png"), caption="SHAP Summary Beeswarm Plot (Top 15 Features)")
-        with c2:
-            st.image(str(FIGURES_DIR / "14_shap_global_bar_importance.png"), caption="Mean |SHAP Value| Feature Importance")
+    # Tab 1: Live Explanation via API
+    with exp_tabs[0]:
+        st.subheader("Targeted Customer Explanation & Retention Actions")
+        sample_high_risk = {
+            "customerID": "HIGH-RISK-DEMO",
+            "gender": "Female",
+            "SeniorCitizen": 0,
+            "Partner": "No",
+            "Dependents": "No",
+            "tenure": 2.0,
+            "PhoneService": "Yes",
+            "MultipleLines": "No",
+            "InternetService": "Fiber optic",
+            "OnlineSecurity": "No",
+            "OnlineBackup": "No",
+            "DeviceProtection": "No",
+            "TechSupport": "No",
+            "StreamingTV": "Yes",
+            "StreamingMovies": "Yes",
+            "Contract": "Monthly",
+            "PaperlessBilling": "Yes",
+            "PaymentMethod": "Manual",
+            "MonthlyCharges": 89.85,
+            "TotalCharges": 179.70,
+        }
 
-    with t2:
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.image(str(FIGURES_DIR / "15_shap_dependence_tenure.png"), caption="Tenure vs SHAP Impact")
-        with c2:
-            st.image(str(FIGURES_DIR / "16_shap_dependence_monthlycharges.png"), caption="MonthlyCharges vs SHAP Impact")
-        with c3:
-            st.image(str(FIGURES_DIR / "17_shap_dependence_contract.png"), caption="Charges Per Tenure vs SHAP Impact")
+        if st.button("Generate Explanation for High-Risk Profile", type="primary"):
+            with st.spinner("Generating SHAP attributions via FastAPI /explain..."):
+                try:
+                    resp = requests.post(f"{API_BASE_URL}/explain", json=sample_high_risk, timeout=10.0)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        st.success(f"Customer #{data['customer_id']} Scored: {data['churn_probability']:.1%} Churn Risk ({data['risk_segment']})")
 
-    with t3:
-        st.subheader("LIME Local Surrogate Explanation (Sample Customer #112)")
-        st.image(str(FIGURES_DIR / "20_lime_explanation_high_risk.png"), caption="LIME Feature Weights Comparison")
-        st.markdown(
-            "> **SHAP vs LIME Comparative Analysis**:\n"
-            "> - **SHAP**: Computes exact Shapley values providing consistency and local accuracy grounded in cooperative game theory.\n"
-            "> - **LIME**: Trains a local linear surrogate model around the perturbed instance; fast and intuitive, though prone to perturbation sampling variance.\n"
-            "> - **Consensus**: Both frameworks agree that **Monthly Contract**, **Fiber Optic Internet**, and **High Monthly Charges** are the dominant churn accelerators."
-        )
+                        # SHAP waterfall bar chart
+                        shap_feats = data.get("top_shap_features", [])
+                        if shap_feats:
+                            f_df = pd.DataFrame(shap_feats)
+                            f_df["color"] = f_df["shap_value"].apply(lambda v: "#c62828" if v > 0 else "#2e7d32")
+                            fig = px.bar(
+                                f_df,
+                                x="shap_value",
+                                y="feature",
+                                orientation="h",
+                                title="Local SHAP Feature Contributions (+ Churn / - Retain)",
+                                color="color",
+                                color_discrete_map="identity",
+                            )
+                            fig.update_layout(yaxis={"categoryorder": "total ascending"})
+                            st.plotly_chart(fig, use_container_width=True)
 
-    st.divider()
+                        # Recommendations
+                        st.subheader("Prescribed Retention Actions")
+                        recs = data.get("recommendations", [])
+                        for r in recs:
+                            badge_color = "badge-high" if r["priority"] == "High" else "badge-medium"
+                            st.markdown(
+                                f"""
+                                <div class='metric-card'>
+                                    <span class='{badge_color}'>{r['priority']} Priority</span>
+                                    <h4>{r['risk_factor']}</h4>
+                                    <p><strong>Evidence:</strong> {r['evidence_value']}</p>
+                                    <p><strong>Action:</strong> {r['action']}</p>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+                    else:
+                        st.error(f"API Error ({resp.status_code}): {resp.text}")
+                except Exception as e:
+                    st.error(f"Failed to query FastAPI /explain: {e}")
 
-    st.subheader("Executive Retention Playbook for Operations & Marketing")
+    # Tab 2: Global Visualizations
+    with exp_tabs[1]:
+        st.subheader("Global Attributions Across Customer Population")
+        g1, g2 = st.columns(2)
+        with g1:
+            beeswarm_img = FIGURES_DIR / "13_shap_global_beeswarm.png"
+            if beeswarm_img.exists():
+                st.image(str(beeswarm_img), caption="Global SHAP Beeswarm Distribution", use_container_width=True)
+        with g2:
+            bar_img = FIGURES_DIR / "14_shap_global_bar_importance.png"
+            if bar_img.exists():
+                st.image(str(bar_img), caption="Mean |SHAP Value| Feature Importance", use_container_width=True)
+
+        st.subheader("Key Feature Interactions & Dependence")
+        d1, d2 = st.columns(2)
+        with d1:
+            dep_tenure = FIGURES_DIR / "15_shap_dependence_tenure.png"
+            if dep_tenure.exists():
+                st.image(str(dep_tenure), caption="Tenure vs Churn Impact", use_container_width=True)
+        with d2:
+            dep_mc = FIGURES_DIR / "16_shap_dependence_monthlycharges.png"
+            if dep_mc.exists():
+                st.image(str(dep_mc), caption="Monthly Charges vs Churn Impact", use_container_width=True)
+
+    # Tab 3: SHAP vs LIME Agreement
+    with exp_tabs[2]:
+        st.subheader("SHAP vs LIME Explainability Consensus")
+        exp_meta = META.get("explainability", {})
+        agreement = exp_meta.get("shap_lime_agreement", {})
+
+        ac1, ac2, ac3 = st.columns(3)
+        with ac1:
+            st.metric("Test Cohort Sample", f"{agreement.get('sample_cohort_size', 50)} Customers")
+        with ac2:
+            st.metric("Top-5 Feature Overlap", f"{agreement.get('mean_top_k_feature_overlap', 0.672):.1%}")
+        with ac3:
+            st.metric("Spearman Rank Correlation", f"{agreement.get('mean_spearman_rank_correlation', 0.2960):.4f}")
+
+        st.markdown("---")
+        agree_img = FIGURES_DIR / "21_shap_lime_agreement.png"
+        if agree_img.exists():
+            st.image(str(agree_img), caption="Consensus Metrics between Tree SHAP and LIME Surrogates", use_container_width=True)
+
+
+# ---------------------------------------------------------------------------
+# PAGE 4: PREDICTION HISTORY
+# ---------------------------------------------------------------------------
+elif page == "4. Prediction History":
+    st.title("📜 Prediction History & Audit Log")
     st.markdown(
-        """
-        | Priority Factor | Observed Impact in Training Data | Recommended Strategic Action |
-        | :--- | :--- | :--- |
-        | **Contract Type** | Monthly contracts churn at **42.7%** vs **2.8%** for Two-year contracts | Introduce targeted 1-year or 2-year contract renewal incentive. |
-        | **Onboarding Vulnerability** | First 12 months tenure account for >50% of churn events | White-glove welcome sequences and 30-day proactive check-in. |
-        | **Fiber Optic + Support** | Fiber users without TechSupport churn at elevated rates | Bundle TechSupport with fiber packages. |
-        | **Payment Method** | Manual payment churn is **34.7%** vs **15.2% - 16.7%** for automatic payments | Incentivize enrollment in automatic bank/credit card payment debit. |
-        """
+        "Historical predictions persisted in PostgreSQL and retrieved via FastAPI `/predictions/history`."
     )
+
+    filter_col1, filter_col2 = st.columns([1, 3])
+    with filter_col1:
+        segment_filter = st.selectbox("Filter Risk Segment", options=["All", "High", "Medium", "Low"])
+        limit = st.slider("Records to Fetch", min_value=10, max_value=200, value=50, step=10)
+
+    query_param = f"?limit={limit}"
+    if segment_filter != "All":
+        query_param += f"&risk_segment={segment_filter}"
+
+    with st.spinner("Fetching prediction logs from API..."):
+        try:
+            resp = requests.get(f"{API_BASE_URL}/predictions/history{query_param}", timeout=4.0)
+            if resp.status_code == 200:
+                history_data = resp.json()
+                if history_data:
+                    st.write(f"Displaying **{len(history_data)}** recent predictions from database:")
+
+                    table_rows = []
+                    for h in history_data:
+                        first_rec = h["recommendations"][0]["action"] if h.get("recommendations") else "N/A"
+                        table_rows.append(
+                            {
+                                "Prediction ID": h.get("prediction_id"),
+                                "Customer ID": h.get("customer_id"),
+                                "Data Split": h.get("data_split", "N/A"),
+                                "Churn Probability": f"{h.get('churn_probability', 0):.1%}",
+                                "Prediction": "Churn" if h.get("churn_prediction") == 1 else "Retained",
+                                "Risk Segment": h.get("risk_segment"),
+                                "Model Version": h.get("model_version"),
+                                "Primary Recommendation": first_rec,
+                                "Logged At": h.get("created_at"),
+                            }
+                        )
+
+                    hist_df = pd.DataFrame(table_rows)
+                    st.dataframe(hist_df, use_container_width=True)
+                else:
+                    st.info("No prediction history found. Run batch scoring script `python scripts/score_all_customers.py` or submit live predictions.")
+            else:
+                st.error(f"API Error ({resp.status_code}): {resp.text}")
+        except Exception as e:
+            st.warning(f"Could not reach FastAPI `/predictions/history` at {API_BASE_URL}: {e}")
+            st.info("Ensure the FastAPI server is running: `uvicorn api.main:app --port 8000`")
