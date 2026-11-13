@@ -64,3 +64,4 @@ if __name__ == "__main__":
     print("\n=== Power BI Views CSV Export Complete ===")
     for v, c in counts.items():
         print(f"  - {v}.csv: {c:,} rows")
+

@@ -31,7 +31,7 @@ churn-xai/
 │   └── main.py               # Production FastAPI service (/health, /predict, /explain)
 ├── app/
 │   └── streamlit_app.py      # 4-page interactive business dashboard
-├── tests/                    # 12 automated unit tests across preprocessing, predict, API
+├── tests/                    # 43 automated unit tests across preprocessing, predict, API, database, explainability
 ├── models/                   # Serialized model, preprocessor, and benchmark tables
 ├── reports/figures/          # 20 publication-quality diagnostic & SHAP figures
 ├── requirements.txt
@@ -47,7 +47,7 @@ churn-xai/
 - **Volume**: 7,043 customers, 21 initial attributes.
 - **Target Distribution**: Non-Churn: **5,174 (73.46%)** vs Churn: **1,869 (26.54%)** ($\sim 2.77:1$ class imbalance).
 - **Known Quirks Handled**:
-  - `TotalCharges`: Contained 11 rows with blank strings (`" "`). Inspection confirmed all 11 rows had `tenure == 0` (brand-new customers). Converted to numeric and imputed via training set median.
+  - `TotalCharges`: Contained 11 rows with blank strings (`" "`). Inspection confirmed all 11 rows had `tenure == 0` (brand-new customers). For these zero-tenure rows, `TotalCharges` is set to `0.0` (not median-imputed, since a new customer with zero months cannot have total charges).
   - `SeniorCitizen`: Encoded as numeric 0/1; standardized alongside categorical flags.
   - `customerID`: Dropped from modeling feature space to avoid spurious memorization.
 
@@ -57,12 +57,10 @@ churn-xai/
 
 Custom Scikit-Learn compatible transformer (`TelcoFeatureEngineer`) engineered high-signal domain features:
 1. **`tenure_bin`**: Discretized customer lifecycle into `0-12m`, `13-24m`, `25-48m`, `49-60m`, `>60m`.
-2. **`charges_per_tenure`**: $\text{TotalCharges} / (\text{tenure} + 1.0)$ measuring historical spend velocity.
-3. **`monthly_charge_ratio`**: Current monthly rate relative to historical average.
-4. **`total_services_count`**: Cumulative active services subscribed (phone, lines, internet, streaming, tech support, online security).
-5. **`has_partner_dependents`**: Binary household indicator.
-6. **`is_automatic_payment`**: Automated billing indicator (Bank transfer / Credit card).
-7. **`has_streaming_bundle`**: Combined Streaming TV + Streaming Movies indicator.
+2. **`charges_per_tenure`**: `TotalCharges / tenure` when `tenure > 0`, else `MonthlyCharges`. Measures historical spend velocity without exploding for zero-tenure customers.
+3. **`total_services_count`**: Cumulative active services subscribed (phone, lines, internet, streaming, tech support, online security).
+4. **`is_automatic_payment`**: Automated billing indicator (Bank transfer / Credit card).
+5. **`has_streaming_bundle`**: Combined Streaming TV + Streaming Movies indicator.
 
 **Anti-Leakage Partitioning**:
 - **Train (70%)**: 4,930 samples (Churn: 26.53%)
@@ -187,7 +185,7 @@ python -m src.explain
 ```bash
 pytest -v
 ```
-*(All 12 unit tests covering preprocessing, feature engineering, prediction, and API schemas pass).*
+*(All 43 unit tests covering preprocessing, feature engineering, prediction, API schemas, database, and explainability pass.)*
 
 ### 7. Launch FastAPI REST Service
 ```bash
@@ -237,6 +235,50 @@ All 20 publication figures are located in `reports/figures/`:
 - `19_shap_local_waterfall_low_risk.png`: Local SHAP waterfall for low-risk customer.
 - `20_lime_explanation_high_risk.png`: LIME local surrogate comparison.
 - `21_shap_lime_agreement.png`: SHAP vs LIME agreement & rank correlation chart.
+
+### 9. PostgreSQL Setup & Batch Scoring
+
+**Prerequisites**: PostgreSQL 14+ installed and running locally.
+
+```powershell
+# Windows PowerShell: create the database
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "CREATE DATABASE churn_db;"
+
+# Set your connection string (replace password as needed)
+$env:DATABASE_URL = "postgresql://postgres:YOUR_PASSWORD@localhost:5432/churn_db"
+
+# Or persist it in .env (see .env.example)
+```
+
+```bash
+# Linux / macOS
+createdb -U postgres churn_db
+export DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/churn_db"
+```
+
+**Batch score all 7,043 customers and populate all 6 tables + 5 views:**
+```bash
+python scripts/score_all_customers.py
+```
+Expected output: 7,043 customers, 7,043 predictions, 35,215 SHAP records, 1,000 LIME records, 13,445 retention recommendations, 52 model metrics.
+
+**Export views to CSV for Power BI (no live DB required):**
+```bash
+python scripts/export_views_to_csv.py
+```
+
+### 10. One-Command Orchestration
+
+**Windows (PowerShell):**
+```powershell
+# Run the full pipeline end-to-end
+.\run_all.ps1
+```
+
+**Linux / macOS (Bash):**
+```bash
+bash run_all.sh
+```
 
 ---
 

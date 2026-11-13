@@ -240,3 +240,4 @@ AVERAGE(vw_customer_risk[churn_probability])
 ## 🔄 5. Automated Data Refresh
 * In Power BI Service, configure scheduled refresh via the **On-premises data gateway**.
 * Refresh schedule: Run daily after the batch scoring script (`python scripts/score_all_customers.py`) executes.
+

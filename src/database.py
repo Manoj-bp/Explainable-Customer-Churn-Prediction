@@ -194,11 +194,11 @@ VIEW_DEFINITIONS = {
         SELECT
             COUNT(c.customer_id) AS total_customers,
             SUM(CASE WHEN c.churn = 'Yes' THEN 1 ELSE 0 END) AS total_churned,
-            ROUND(1.0 * SUM(CASE WHEN c.churn = 'Yes' THEN 1 ELSE 0 END) / COUNT(c.customer_id), 4) AS actual_churn_rate,
+            ROUND(CAST(1.0 * SUM(CASE WHEN c.churn = 'Yes' THEN 1 ELSE 0 END) / COUNT(c.customer_id) AS numeric), 4) AS actual_churn_rate,
             SUM(CASE WHEN p.risk_segment = 'High' THEN 1 ELSE 0 END) AS high_risk_count,
             SUM(CASE WHEN p.risk_segment = 'Medium' THEN 1 ELSE 0 END) AS medium_risk_count,
             SUM(CASE WHEN p.risk_segment = 'Low' THEN 1 ELSE 0 END) AS low_risk_count,
-            ROUND(SUM(CASE WHEN p.risk_segment = 'High' THEN c.monthly_charges * p.probability ELSE 0 END), 2) AS monthly_revenue_at_risk
+            ROUND(CAST(SUM(CASE WHEN p.risk_segment = 'High' THEN c.monthly_charges * p.probability ELSE 0 END) AS numeric), 2) AS monthly_revenue_at_risk
         FROM customers c
         LEFT JOIN predictions p ON c.customer_id = p.customer_id;
     """,
@@ -217,12 +217,22 @@ VIEW_DEFINITIONS = {
             c.internet_service,
             COUNT(c.customer_id) AS customer_count,
             SUM(CASE WHEN c.churn = 'Yes' THEN 1 ELSE 0 END) AS churn_count,
-            ROUND(1.0 * SUM(CASE WHEN c.churn = 'Yes' THEN 1 ELSE 0 END) / COUNT(c.customer_id), 4) AS churn_rate,
-            ROUND(AVG(p.probability), 4) AS avg_churn_probability,
+            ROUND(CAST(1.0 * SUM(CASE WHEN c.churn = 'Yes' THEN 1 ELSE 0 END) / COUNT(c.customer_id) AS numeric), 4) AS churn_rate,
+            ROUND(CAST(AVG(p.probability) AS numeric), 4) AS avg_churn_probability,
             SUM(CASE WHEN p.risk_segment = 'High' THEN 1 ELSE 0 END) AS high_risk_customers
         FROM customers c
         LEFT JOIN predictions p ON c.customer_id = p.customer_id
-        GROUP BY c.contract, tenure_bin, c.payment_method, c.internet_service;
+        GROUP BY
+            c.contract,
+            CASE
+                WHEN c.tenure <= 12 THEN '0-12m'
+                WHEN c.tenure <= 24 THEN '13-24m'
+                WHEN c.tenure <= 48 THEN '25-48m'
+                WHEN c.tenure <= 60 THEN '49-60m'
+                ELSE '>60m'
+            END,
+            c.payment_method,
+            c.internet_service;
     """,
     "vw_high_risk_customers": """
         CREATE VIEW vw_high_risk_customers AS
@@ -312,10 +322,10 @@ def get_engine(db_url: Optional[str] = None):
 def create_views(engine=None):
     """Create or replace Power BI views."""
     engine = engine or get_engine()
-    with engine.begin() as conn:
-        for view_name, ddl in VIEW_DEFINITIONS.items():
+    for view_name, ddl in VIEW_DEFINITIONS.items():
+        with engine.begin() as conn:
             try:
-                conn.execute(text(f"DROP VIEW IF EXISTS {view_name}"))
+                conn.execute(text(f"DROP VIEW IF EXISTS {view_name} CASCADE"))
                 conn.execute(text(ddl))
                 logger.info(f"Initialized view: {view_name}")
             except Exception as e:
