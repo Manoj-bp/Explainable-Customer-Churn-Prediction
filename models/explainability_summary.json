@@ -1,72 +1,101 @@
 {
+  "model_type": "RandomForestClassifier",
   "top_global_drivers": [
     {
       "feature": "Contract_Monthly",
-      "mean_abs_shap": 0.07399916701368092
+      "human_label": "Contract: Monthly",
+      "mean_abs_shap": 0.08246964894811273
     },
     {
       "feature": "InternetService_Fiber optic",
-      "mean_abs_shap": 0.04473213572467615
+      "human_label": "Internet: Fiber Optic",
+      "mean_abs_shap": 0.05243818904709866
     },
     {
       "feature": "tenure",
-      "mean_abs_shap": 0.04174291664619203
+      "human_label": "Tenure (Months)",
+      "mean_abs_shap": 0.04345197282188663
     },
     {
       "feature": "Contract_Two year",
-      "mean_abs_shap": 0.03695376160524674
-    },
-    {
-      "feature": "MonthlyCharges",
-      "mean_abs_shap": 0.0296462983172733
-    },
-    {
-      "feature": "InternetService_No",
-      "mean_abs_shap": 0.02786168710850766
-    },
-    {
-      "feature": "monthly_charge_ratio",
-      "mean_abs_shap": 0.02427190468865441
+      "human_label": "Contract: Two Year",
+      "mean_abs_shap": 0.03487218605651972
     },
     {
       "feature": "tenure_bin_0-12m",
-      "mean_abs_shap": 0.020958175481693955
+      "human_label": "Tenure: 0-12 Months",
+      "mean_abs_shap": 0.030772228408440523
+    },
+    {
+      "feature": "InternetService_No",
+      "human_label": "Internet: None",
+      "mean_abs_shap": 0.02629862845837579
+    },
+    {
+      "feature": "MonthlyCharges",
+      "human_label": "Monthly Charges ($)",
+      "mean_abs_shap": 0.02318370439775049
     },
     {
       "feature": "TotalCharges",
-      "mean_abs_shap": 0.02028059223401084
+      "human_label": "Total Charges ($)",
+      "mean_abs_shap": 0.02193820484320656
     },
     {
       "feature": "charges_per_tenure",
-      "mean_abs_shap": 0.015997353530069713
+      "human_label": "Charges per Tenure Ratio",
+      "mean_abs_shap": 0.02055665342101596
+    },
+    {
+      "feature": "PaperlessBilling_Yes",
+      "human_label": "Paperless Billing: Yes",
+      "mean_abs_shap": 0.016343867280600777
     }
   ],
   "high_risk_sample_index": 112,
-  "high_risk_probability": 0.9391878981255027,
-  "high_risk_retention_advice": {
-    "top_churn_drivers": [
-      "Customer is on a flexible month-to-month plan with no long-term commitment.",
-      "Fiber optic subscribers experience higher sensitivity to service reliability and cost.",
-      "High monthly billing rate creates price sensitivity.",
-      "Short tenure indicates high vulnerability during initial customer lifecycle."
-    ],
-    "recommended_retention_actions": [
-      "Offer 12-month contract renewal discount (e.g. 15% bill credit for 6 months).",
-      "Provide free 3-month TechSupport trial and router hardware inspection.",
-      "Offer bundle optimization or right-sizing plan to eliminate unused features.",
-      "Enroll in white-glove onboarding and schedule a proactive customer success call."
-    ]
+  "high_risk_probability": 0.9265,
+  "shap_lime_agreement": {
+    "sample_cohort_size": 50,
+    "top_k_evaluated": 5,
+    "mean_top_k_feature_overlap": 0.672,
+    "mean_spearman_rank_correlation": 0.296
   },
-  "lime_top_features": {
-    "0.00 < Contract_Monthly <= 1.00": 0.12839163867177725,
-    "Contract_Two year <= 0.00": 0.10679773862971167,
-    "0.00 < InternetService_Fiber optic <= 1.00": 0.08388623875604122,
-    "InternetService_No <= 0.00": 0.07281537443214994,
-    "tenure <= -0.95": 0.07136219828741523,
-    "monthly_charge_ratio > -0.03": 0.05576497481016522,
-    "MonthlyCharges > 0.83": 0.04808189480264177,
-    "0.00 < tenure_bin_0-12m <= 1.00": 0.03795329241913856,
-    "Contract_One year <= 0.00": 0.028571836669864268,
-    "tenure_bin_>60m <= 0.00": 0.02550043811609413
-  }
+  "sample_recommendations": [
+    {
+      "risk_factor": "Flexible monthly contract without long-term lock-in",
+      "evidence_value": "Contract = 'Monthly' (SHAP impact: +0.060)",
+      "action": "Offer 1-year contract migration with a 15% discount for the first 6 months.",
+      "priority": "High"
+    },
+    {
+      "risk_factor": "Broadband internet connection without technical support service",
+      "evidence_value": "InternetService = 'Fiber optic', TechSupport = 'No'",
+      "action": "Provide complimentary 3-month TechSupport trial and router diagnostic.",
+      "priority": "High"
+    },
+    {
+      "risk_factor": "High onboarding lifecycle vulnerability in first 12 months",
+      "evidence_value": "Tenure = 7 month(s)",
+      "action": "Enroll in proactive onboarding workflow and schedule a 30-day customer success check-in call.",
+      "priority": "High"
+    },
+    {
+      "risk_factor": "Manual payment method friction and lack of automatic billing",
+      "evidence_value": "PaymentMethod = 'Manual' (SHAP impact: +0.008)",
+      "action": "Incentivize enrollment in automatic bank/credit card debit with a one-time $10 account credit.",
+      "priority": "Medium"
+    },
+    {
+      "risk_factor": "Unprotected internet connection lacking cybersecurity add-ons",
+      "evidence_value": "OnlineSecurity = 'No', DeviceProtection = 'Yes'",
+      "action": "Bundle complimentary Online Security & Device Protection for first 6 months.",
+      "priority": "Medium"
+    },
+    {
+      "risk_factor": "Elevated monthly billing rate causing price sensitivity",
+      "evidence_value": "MonthlyCharges = $99.25 (SHAP impact: +0.033)",
+      "action": "Perform billing rightsizing review to eliminate unused features or optimize bundle tier.",
+      "priority": "Medium"
+    }
+  ]
 }

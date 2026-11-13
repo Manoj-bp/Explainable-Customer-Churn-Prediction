@@ -131,18 +131,24 @@ All 4 models were tuned across 15 trials using 5-fold CV on training data:
 ## 🔍 Model Explainability (SHAP & LIME)
 
 ### Top 5 Global Churn Drivers (SHAP Game-Theoretic Attribution)
-1. **`Contract_Monthly` (+0.0740 mean |SHAP|)**: Monthly contracts lack long-term commitment, exhibiting higher churn rates (42.7%) compared to Two year contracts (2.8%).
-2. **`InternetService_Fiber optic` (+0.0447 mean |SHAP|)**: Fiber users experience higher monthly rates and heightened sensitivity to speed interruptions.
-3. **`tenure` (-0.0417 mean |SHAP|)**: Higher tenure strongly protects against churn. Customers beyond 24 months have established habitual usage.
-4. **`Contract_Two year` (-0.0370 mean |SHAP|)**: Two-year lock-in significantly reduces churn (2.8% churn rate).
-5. **`MonthlyCharges` (+0.0296 mean |SHAP|)**: High monthly price points create acute billing friction.
+1. **`Contract_Monthly` (+0.0825 mean |SHAP|)**: Monthly contracts lack long-term commitment, exhibiting higher churn rates (42.7%) compared to Two year contracts (2.8%).
+2. **`InternetService_Fiber optic` (+0.0524 mean |SHAP|)**: Fiber users experience higher monthly rates and heightened sensitivity to speed interruptions.
+3. **`tenure` (-0.0435 mean |SHAP|)**: Higher tenure strongly protects against churn. Customers beyond 24 months have established habitual usage.
+4. **`Contract_Two year` (-0.0349 mean |SHAP|)**: Two-year lock-in significantly reduces churn (2.8% churn rate).
+5. **`tenure_bin_0-12m` (+0.0308 mean |SHAP|)**: First-year subscribers show acute early-stage vulnerability.
+
+### SHAP-vs-LIME Explainability Consensus
+Evaluated across a cohort sample of 50 test customers:
+- **Top-5 Feature Overlap**: **67.2%** consensus between local linear surrogate and tree-based Shapley values.
+- **Spearman Rank Correlation**: **0.2960** mean rank agreement across top influential drivers.
 
 ### Plain-Language Business Translation Engine
-The system translates individual SHAP attributions into executive retention playbooks:
-- *Monthly contract* $\rightarrow$ Offer 12-month contract renewal discount (15% bill credit for 6 months).
-- *Short tenure (<12m)* $\rightarrow$ Enroll in white-glove onboarding and schedule a proactive check-in.
-- *Fiber optic without TechSupport* $\rightarrow$ Complimentary 3-month TechSupport trial and router diagnostic.
-- *Manual payment method* $\rightarrow$ Incentivize automatic bill pay with an account credit.
+The system translates individual SHAP attributions and raw account attributes into targeted retention playbooks:
+- *Monthly contract* $\rightarrow$ Offer 1-year contract migration with a 15% discount for the first 6 months.
+- *Short tenure (<12m)* $\rightarrow$ Enroll in proactive onboarding workflow and schedule a 30-day customer success check-in call.
+- *Fiber optic without TechSupport* $\rightarrow$ Complimentary 3-month TechSupport trial and router diagnostic (offered only when customer lacks TechSupport).
+- *Manual payment method* $\rightarrow$ Incentivize enrollment in automatic bank/credit card debit with a one-time $10 account credit.
+- *High monthly charges (>=$70)* $\rightarrow$ Billing rightsizing review to eliminate unused features or optimize bundle tier.
 
 ---
 
@@ -230,6 +236,7 @@ All 20 publication figures are located in `reports/figures/`:
 - `18_shap_local_waterfall_high_risk.png`: Local SHAP waterfall for high-risk customer.
 - `19_shap_local_waterfall_low_risk.png`: Local SHAP waterfall for low-risk customer.
 - `20_lime_explanation_high_risk.png`: LIME local surrogate comparison.
+- `21_shap_lime_agreement.png`: SHAP vs LIME agreement & rank correlation chart.
 
 ---
 

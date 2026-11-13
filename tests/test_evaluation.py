@@ -59,3 +59,4 @@ def test_compute_metrics_at_threshold_net_savings(sample_eval_predictions):
     assert "net_retention_savings_usd" in metrics
     expected_savings = cm["TP"] * (500.0 - 50.0) - cm["FP"] * 50.0
     assert metrics["net_retention_savings_usd"] == pytest.approx(expected_savings, rel=1e-3)
+

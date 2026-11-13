@@ -165,3 +165,4 @@ if __name__ == "__main__":
     print("Numeric ranges:")
     for col, stats in rep["numeric_ranges"].items():
         print(f"  {col}: min={stats['min']}, max={stats['max']}, mean={stats['mean']}, median={stats['median']}")
+
