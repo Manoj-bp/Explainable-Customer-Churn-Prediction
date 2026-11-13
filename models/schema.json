@@ -1,0 +1,74 @@
+{
+  "gender": [
+    "Female",
+    "Male"
+  ],
+  "SeniorCitizen": [
+    "0",
+    "1"
+  ],
+  "Partner": [
+    "No",
+    "Yes"
+  ],
+  "Dependents": [
+    "No",
+    "Yes"
+  ],
+  "PhoneService": [
+    "No",
+    "Yes"
+  ],
+  "MultipleLines": [
+    "No",
+    "Yes"
+  ],
+  "InternetService": [
+    "DSL",
+    "Fiber optic",
+    "No"
+  ],
+  "OnlineSecurity": [
+    "No",
+    "Yes"
+  ],
+  "OnlineBackup": [
+    "No",
+    "Yes"
+  ],
+  "DeviceProtection": [
+    "No",
+    "Yes"
+  ],
+  "TechSupport": [
+    "No",
+    "Yes"
+  ],
+  "StreamingTV": [
+    "No",
+    "Yes"
+  ],
+  "StreamingMovies": [
+    "No",
+    "Yes"
+  ],
+  "Contract": [
+    "Monthly",
+    "One year",
+    "Two year"
+  ],
+  "PaperlessBilling": [
+    "No",
+    "Yes"
+  ],
+  "PaymentMethod": [
+    "Bank transfer (automatic)",
+    "Credit card (automatic)",
+    "Manual"
+  ],
+  "tenure_bin": [
+    "0-12m",
+    "25-48m",
+    "49-60m"
+  ]
+}
