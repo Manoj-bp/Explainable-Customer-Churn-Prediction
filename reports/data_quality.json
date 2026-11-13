@@ -1,0 +1,318 @@
+{
+  "dataset_summary": {
+    "total_records": 7043,
+    "total_columns": 21,
+    "unique_customer_ids": 7043,
+    "duplicate_customer_ids": 0,
+    "duplicate_non_id_rows": 26,
+    "duplicate_non_id_rows_handling": "26 rows are duplicated on all non-ID attributes. Reported as per specification, but not dropped because customerID values are confirmed unique."
+  },
+  "missing_values": {
+    "counts": {
+      "customerID": 0,
+      "gender": 0,
+      "SeniorCitizen": 0,
+      "Partner": 0,
+      "Dependents": 0,
+      "tenure": 0,
+      "PhoneService": 0,
+      "MultipleLines": 0,
+      "InternetService": 0,
+      "OnlineSecurity": 0,
+      "OnlineBackup": 0,
+      "DeviceProtection": 0,
+      "TechSupport": 0,
+      "StreamingTV": 0,
+      "StreamingMovies": 0,
+      "Contract": 0,
+      "PaperlessBilling": 0,
+      "PaymentMethod": 0,
+      "MonthlyCharges": 0,
+      "TotalCharges": 0,
+      "Churn": 0
+    },
+    "percentages": {
+      "customerID": 0.0,
+      "gender": 0.0,
+      "SeniorCitizen": 0.0,
+      "Partner": 0.0,
+      "Dependents": 0.0,
+      "tenure": 0.0,
+      "PhoneService": 0.0,
+      "MultipleLines": 0.0,
+      "InternetService": 0.0,
+      "OnlineSecurity": 0.0,
+      "OnlineBackup": 0.0,
+      "DeviceProtection": 0.0,
+      "TechSupport": 0.0,
+      "StreamingTV": 0.0,
+      "StreamingMovies": 0.0,
+      "Contract": 0.0,
+      "PaperlessBilling": 0.0,
+      "PaymentMethod": 0.0,
+      "MonthlyCharges": 0.0,
+      "TotalCharges": 0.0,
+      "Churn": 0.0
+    },
+    "notes": "11 rows had blank string TotalCharges (' '); confirmed all 11 correspond to brand new customers with tenure == 0. Treated by assigning TotalCharges = 0.0."
+  },
+  "data_types": {
+    "customerID": "str",
+    "gender": "str",
+    "SeniorCitizen": "int64",
+    "Partner": "str",
+    "Dependents": "str",
+    "tenure": "int64",
+    "PhoneService": "str",
+    "MultipleLines": "str",
+    "InternetService": "str",
+    "OnlineSecurity": "str",
+    "OnlineBackup": "str",
+    "DeviceProtection": "str",
+    "TechSupport": "str",
+    "StreamingTV": "str",
+    "StreamingMovies": "str",
+    "Contract": "str",
+    "PaperlessBilling": "str",
+    "PaymentMethod": "str",
+    "MonthlyCharges": "float64",
+    "TotalCharges": "str",
+    "Churn": "str"
+  },
+  "category_validation": {
+    "gender": {
+      "observed_categories": [
+        "Female",
+        "Male"
+      ],
+      "expected_categories": [
+        "Female",
+        "Male"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "SeniorCitizen": {
+      "observed_categories": [
+        "0",
+        "1"
+      ],
+      "expected_categories": [
+        "0",
+        "1"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "Partner": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "Dependents": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "PhoneService": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "MultipleLines": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "InternetService": {
+      "observed_categories": [
+        "DSL",
+        "Fiber optic",
+        "No"
+      ],
+      "expected_categories": [
+        "DSL",
+        "Fiber optic",
+        "No"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "OnlineSecurity": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "OnlineBackup": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "DeviceProtection": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "TechSupport": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "StreamingTV": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "StreamingMovies": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "Contract": {
+      "observed_categories": [
+        "Monthly",
+        "One year",
+        "Two year"
+      ],
+      "expected_categories": [
+        "Monthly",
+        "One year",
+        "Two year"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "PaperlessBilling": {
+      "observed_categories": [
+        "No",
+        "Yes"
+      ],
+      "expected_categories": [
+        "No",
+        "Yes"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    },
+    "PaymentMethod": {
+      "observed_categories": [
+        "Bank transfer (automatic)",
+        "Credit card (automatic)",
+        "Manual"
+      ],
+      "expected_categories": [
+        "Bank transfer (automatic)",
+        "Credit card (automatic)",
+        "Manual"
+      ],
+      "has_unexpected_categories": false,
+      "unexpected_categories": []
+    }
+  },
+  "numeric_ranges": {
+    "tenure": {
+      "min": 0.0,
+      "max": 72.0,
+      "mean": 32.37,
+      "median": 29.0,
+      "std": 24.56,
+      "null_count": 0
+    },
+    "MonthlyCharges": {
+      "min": 18.25,
+      "max": 118.75,
+      "mean": 64.76,
+      "median": 70.35,
+      "std": 30.09,
+      "null_count": 0
+    },
+    "TotalCharges": {
+      "min": 0.0,
+      "max": 8684.8,
+      "mean": 2279.73,
+      "median": 1394.55,
+      "std": 2266.79,
+      "null_count": 0
+    }
+  },
+  "target_distribution": {
+    "counts": {
+      "No": 5174,
+      "Yes": 1869
+    },
+    "proportions": {
+      "No": 0.7346,
+      "Yes": 0.2654
+    }
+  }
+}

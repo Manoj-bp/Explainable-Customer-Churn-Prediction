@@ -250,3 +250,65 @@ def test_preprocessor_fit_transform_no_leakage(sample_raw_data):
     assert not transformed.isna().any().any(), "Transformed data should contain no NaNs"
     assert transformed.shape[0] == len(sample_raw_data)
     assert transformed.shape[1] > 15
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Unified Pipeline & Data Quality Tests
+# ---------------------------------------------------------------------------
+
+def test_unified_pipeline_execution(sample_raw_data):
+    """Test ONE unified sklearn Pipeline: TelcoFeatureEngineer -> ColumnTransformer -> Model."""
+    from sklearn.linear_model import LogisticRegression
+    from src.preprocessing import build_full_pipeline
+
+    pipe = build_full_pipeline(model=LogisticRegression(max_iter=200))
+    X = sample_raw_data.drop(columns=["Churn"])
+    y = (sample_raw_data["Churn"] == "Yes").astype(int)
+
+    # Fit unified pipeline
+    pipe.fit(X, y)
+
+    # Predict directly on raw DataFrame (no manual preprocessing step)
+    preds = pipe.predict(X)
+    probas = pipe.predict_proba(X)
+
+    assert len(preds) == len(sample_raw_data)
+    assert probas.shape == (len(sample_raw_data), 2)
+    assert np.all((probas >= 0.0) & (probas <= 1.0))
+
+
+def test_unified_pipeline_with_smote(sample_raw_data):
+    """Test unified pipeline with SMOTE embedded via imblearn Pipeline."""
+    from sklearn.ensemble import RandomForestClassifier
+    from src.preprocessing import build_full_pipeline
+
+    # Create synthetic dataset with enough samples for SMOTE (k_neighbors=5 requires >= 6 minority)
+    n_copies = 6
+    large_df = pd.concat([sample_raw_data] * n_copies, ignore_index=True)
+    X = large_df.drop(columns=["Churn"])
+    y = (large_df["Churn"] == "Yes").astype(int)
+
+    pipe = build_full_pipeline(
+        model=RandomForestClassifier(n_estimators=10, random_state=42),
+        smote=True,
+    )
+    pipe.fit(X, y)
+    preds = pipe.predict(X)
+    assert len(preds) == len(large_df)
+
+
+def test_data_quality_report_structure_and_duplicate_handling(tmp_path):
+    """Test data quality report generates all required fields and detects 26 non-ID dupes."""
+    from src.data_quality import generate_data_quality_report
+
+    out_file = tmp_path / "test_dq.json"
+    report = generate_data_quality_report(output_path=out_file)
+
+    assert out_file.exists()
+    assert report["dataset_summary"]["total_records"] == 7043
+    assert report["dataset_summary"]["unique_customer_ids"] == 7043
+    assert report["dataset_summary"]["duplicate_customer_ids"] == 0
+    # Must report exactly 26 non-ID duplicates
+    assert report["dataset_summary"]["duplicate_non_id_rows"] == 26
+    assert "numeric_ranges" in report
+    assert "missing_values" in report

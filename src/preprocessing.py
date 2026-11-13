@@ -1,38 +1,26 @@
 """Data preprocessing and transformation pipeline for Telco Customer Churn.
 
-Handles:
-- Cleaning: TotalCharges blank strings → NaN; customerID removed from features.
-- Feature engineering via TelcoFeatureEngineer (stateless; safe in CV).
-- ColumnTransformer: impute + scale (numerical); impute + one-hot (categorical).
-  OneHotEncoder uses drop='if_binary' and handle_unknown='error' so unknown
-  category values raise ValueError instead of silently becoming zeros.
-- Stratified 70% / 15% / 15% Train / Val / Test splitting.
-- Schema generation: saves training category lists to models/schema.json so
-  the API Pydantic models and Streamlit selectboxes use exactly those values.
-
-Anti-leakage guarantee:
-  All fit-time statistics (imputer medians/modes, scaler means/stds, OHE categories)
-  are derived from the TRAINING PARTITION ONLY. The ColumnTransformer is embedded
-  inside the full sklearn Pipeline together with the model, so cross-validation
-  cannot leak test-fold statistics into training.
-
-Change log (Phase 0):
-- Removed monthly_charge_ratio and has_partner_dependents from feature lists.
-- Changed OHE handle_unknown from 'ignore' to 'error' — unknown values now raise
-  ValueError with a clear message rather than silently becoming all zeros.
-- Added generate_schema_json() to persist allowed category values after fit.
-- TelcoPreprocessor.fit() now calls generate_schema_json() automatically.
+Architecture:
+- Single Unified Pipeline (Phase 1):
+    TelcoFeatureEngineer -> ColumnTransformer (impute, scale, one-hot with drop='if_binary') -> [SMOTE] -> Model
+    This guarantees zero cross-validation leakage: all imputers, scalers, and OHE encoders
+    are fitted strictly inside training folds during cross-validation.
+- Categorical: OneHotEncoder with drop='if_binary' and handle_unknown='error'.
+- Numerical: Median imputation + StandardScaler.
+- Stratified 70% / 15% / 15% Train / Val / Test splitting with 'data_split' column.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Tuple
 
 import joblib
 import numpy as np
 import pandas as pd
+from imblearn.over_sampling import SMOTE
+from imblearn.pipeline import Pipeline as ImbPipeline
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
@@ -54,6 +42,7 @@ from src.config import (
     logger,
 )
 from src.data_loader import load_raw_data
+from src.data_quality import generate_data_quality_report
 from src.features import TelcoFeatureEngineer
 
 
@@ -63,9 +52,13 @@ def clean_raw_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     - Converts TotalCharges blank strings/whitespace to numeric.
     - Zero-tenure fix: for tenure == 0, TotalCharges is set to 0.0 (not median-imputed).
     - Standardizes SeniorCitizen to string so OHE treats it as categorical.
-    - Drops ID column from feature set.
+    - Drops ID and split columns if present in feature set.
     """
     df_clean = df.copy()
+
+    # Drop non-feature columns
+    drop_cols = [ID_COLUMN, "customerid", "data_split"]
+    df_clean = df_clean.drop(columns=[c for c in drop_cols if c in df_clean.columns])
 
     # Convert TotalCharges blank strings/whitespace to numeric
     if "TotalCharges" in df_clean.columns:
@@ -80,10 +73,6 @@ def clean_raw_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     # Standardize SeniorCitizen to string category
     if "SeniorCitizen" in df_clean.columns:
         df_clean["SeniorCitizen"] = df_clean["SeniorCitizen"].astype(str)
-
-    # Drop ID column if present in feature set
-    if ID_COLUMN in df_clean.columns:
-        df_clean = df_clean.drop(columns=[ID_COLUMN])
 
     return df_clean
 
@@ -101,7 +90,6 @@ def build_preprocessor_pipeline(
     Categorical Pipeline:
       - SimpleImputer(strategy='most_frequent')
       - OneHotEncoder(drop='if_binary', handle_unknown='error', sparse_output=False)
-        'error' means unknown category values raise ValueError — no silent zeros.
     """
     num_pipeline = Pipeline(
         steps=[
@@ -136,26 +124,52 @@ def build_preprocessor_pipeline(
     return preprocessor
 
 
-def generate_schema_json(preprocessor: ColumnTransformer, schema_path: Path = SCHEMA_FILE) -> dict:
-    """Persist allowed category values seen during training to models/schema.json.
+def build_full_pipeline(
+    model: Any = None,
+    smote: bool = False,
+    random_state: int = RANDOM_STATE,
+) -> Pipeline | ImbPipeline:
+    """Construct ONE unified end-to-end Pipeline from raw data to prediction.
 
-    This file is the single source of truth for:
-      - Pydantic Literal/Enum fields in api/main.py
-      - Streamlit selectbox options in app/streamlit_app.py
-    Unknown values submitted to the API return HTTP 422 (Unprocessable Entity).
+    Pipeline Stages:
+      1. feature_engineer (TelcoFeatureEngineer)
+      2. preprocessor (ColumnTransformer)
+      3. [smote] (SMOTE if smote=True, inside imblearn Pipeline)
+      4. model (estimator if provided)
 
-    Returns:
-        Dict mapping column name → sorted list of allowed string values.
+    This pipeline guarantees NO CV leakage because imputers, scalers, and OHE
+    are fit strictly on training folds.
     """
+    feature_engineer = TelcoFeatureEngineer()
+    preprocessor = build_preprocessor_pipeline()
+
+    steps = [
+        ("feature_engineer", feature_engineer),
+        ("preprocessor", preprocessor),
+    ]
+
+    if smote:
+        steps.append(("smote", SMOTE(random_state=random_state)))
+        if model is not None:
+            steps.append(("model", model))
+        return ImbPipeline(steps=steps)
+    else:
+        if model is not None:
+            steps.append(("model", model))
+        return Pipeline(steps=steps)
+
+
+def generate_schema_json(preprocessor: ColumnTransformer, schema_path: Path = SCHEMA_FILE) -> dict:
+    """Persist allowed category values seen during training to models/schema.json."""
     cat_encoder: OneHotEncoder = preprocessor.named_transformers_["cat"].named_steps["onehot"]
-    cat_cols = preprocessor.transformers_[1][2]  # list of column names
+    cat_cols = preprocessor.transformers_[1][2]
 
     schema: dict = {}
     for col, categories in zip(cat_cols, cat_encoder.categories_):
         schema[col] = sorted([str(c) for c in categories])
 
     schema_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(schema_path, "w") as f:
+    with open(schema_path, "w", encoding="utf-8") as f:
         json.dump(schema, f, indent=2)
     logger.info(f"Schema written to {schema_path}")
     return schema
@@ -172,12 +186,11 @@ def create_stratified_splits(
 
     Ratios: 70% Train, 15% Validation, 15% Test.
     Stratified on target Churn column.
-    Returns DataFrames with a 'data_split' column added.
+    Adds 'data_split' column ('train', 'val', 'test').
     """
     if not np.isclose(train_ratio + val_ratio + test_ratio, 1.0):
         raise ValueError("Train, val, and test ratios must sum to 1.0")
 
-    # First split: Separate Train (70%) from combined Val + Test (30%)
     temp_ratio = val_ratio + test_ratio
     train_df, temp_df = train_test_split(
         df,
@@ -186,7 +199,6 @@ def create_stratified_splits(
         random_state=random_state,
     )
 
-    # Second split: Divide remaining 30% equally into Val (15%) and Test (15%)
     val_share = val_ratio / temp_ratio
     val_df, test_df = train_test_split(
         temp_df,
@@ -195,7 +207,6 @@ def create_stratified_splits(
         random_state=random_state,
     )
 
-    # Tag each partition
     train_df = train_df.copy()
     val_df = val_df.copy()
     test_df = test_df.copy()
@@ -216,13 +227,7 @@ def create_stratified_splits(
 
 
 class TelcoPreprocessor:
-    """End-to-end preprocessing wrapper managing feature engineering and transformation.
-
-    Note: For cross-validation use, prefer building a full sklearn Pipeline that
-    includes TelcoFeatureEngineer → ColumnTransformer → model, so the ColumnTransformer
-    is re-fitted on each train fold. TelcoPreprocessor is used for the FINAL model
-    fit on the full training partition and for inference.
-    """
+    """Pre-processing wrapper for feature transformation and inference compatibility."""
 
     def __init__(self):
         self.feature_engineer = TelcoFeatureEngineer()
@@ -237,14 +242,11 @@ class TelcoPreprocessor:
         X_featured = self.feature_engineer.transform(X_clean)
         self.preprocessor.fit(X_featured)
 
-        # Extract encoded feature names
         num_cols = ALL_NUMERICAL_COLS
         cat_encoder = self.preprocessor.named_transformers_["cat"].named_steps["onehot"]
         cat_features = cat_encoder.get_feature_names_out(ALL_CATEGORICAL_COLS).tolist()
         self.feature_names_ = num_cols + cat_features
         self.is_fitted = True
-
-        # Persist schema for API and Streamlit
         self.schema_ = generate_schema_json(self.preprocessor)
         return self
 
@@ -291,11 +293,16 @@ class TelcoPreprocessor:
 
 
 def prepare_and_save_data():
-    """Execute complete data preparation and save splits to data/processed/."""
+    """Execute complete data preparation, generate quality report, and save splits."""
     raw_df = load_raw_data()
+
+    # Generate data quality report
+    generate_data_quality_report(raw_df)
+
+    # Stratified splits
     train_df, val_df, test_df = create_stratified_splits(raw_df)
 
-    # Columns to drop for modeling (ID, target, split marker)
+    # Columns to drop for modeling
     drop_cols = [TARGET_COLUMN, "data_split"]
 
     # Fit preprocessor on train only
@@ -313,15 +320,18 @@ def prepare_and_save_data():
     X_test = preprocessor.transform(test_df.drop(columns=drop_cols, errors="ignore"))
     y_test = (test_df[TARGET_COLUMN] == "Yes").astype(int)
 
-    # Attach labels to processed DataFrames
+    # Attach labels & data_split column to processed parquets
     train_processed = X_train.copy()
     train_processed[TARGET_COLUMN] = y_train.values
+    train_processed["data_split"] = "train"
 
     val_processed = X_val.copy()
     val_processed[TARGET_COLUMN] = y_val.values
+    val_processed["data_split"] = "val"
 
     test_processed = X_test.copy()
     test_processed[TARGET_COLUMN] = y_test.values
+    test_processed["data_split"] = "test"
 
     # Save to parquet
     DATA_PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -329,12 +339,12 @@ def prepare_and_save_data():
     val_processed.to_parquet(DATA_PROCESSED_DIR / "val.parquet", index=False)
     test_processed.to_parquet(DATA_PROCESSED_DIR / "test.parquet", index=False)
 
-    # Save raw split copies (keep data_split column) for original feature inspection
+    # Save raw split copies (including original customerID and data_split)
     train_df.to_parquet(DATA_PROCESSED_DIR / "raw_train.parquet", index=False)
     val_df.to_parquet(DATA_PROCESSED_DIR / "raw_val.parquet", index=False)
     test_df.to_parquet(DATA_PROCESSED_DIR / "raw_test.parquet", index=False)
 
-    # Save preprocessor (also writes schema.json)
+    # Save preprocessor
     preprocessor.save(MODELS_DIR / "preprocessor.joblib")
 
     # Save metadata
@@ -348,7 +358,7 @@ def prepare_and_save_data():
         "churn_rate_val": float(y_val.mean()),
         "churn_rate_test": float(y_test.mean()),
     }
-    with open(DATA_PROCESSED_DIR / "features_metadata.json", "w") as f:
+    with open(DATA_PROCESSED_DIR / "features_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
 
     logger.info("Data preparation completed successfully.")
