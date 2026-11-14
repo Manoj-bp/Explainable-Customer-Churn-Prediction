@@ -1,4 +1,4 @@
-# Explainable Customer Churn Prediction Using Machine Learning and SHAP
+# ChurnSense – Explainable Customer Churn Prediction & Retention Intelligence
 
 An end-to-end Machine Learning and Explainable AI (XAI) system for predicting customer churn in telecommunications. Built with **Scikit-Learn**, **XGBoost**, **CatBoost**, **SHAP**, **LIME**, **FastAPI**, **PostgreSQL (SQLAlchemy)**, and **Streamlit**.
 
@@ -30,8 +30,9 @@ churn-xai/
 ├── api/
 │   └── main.py               # Production FastAPI service (/health, /predict, /explain)
 ├── app/
+│   ├── assets/               # ChurnSense logo & branding assets
 │   └── streamlit_app.py      # 4-page interactive business dashboard
-├── tests/                    # 43 automated unit tests across preprocessing, predict, API, database, explainability
+├── tests/                    # 49 automated unit tests across preprocessing, predict, API, database, explainability
 ├── models/                   # Serialized model, preprocessor, and benchmark tables
 ├── reports/figures/          # 20 publication-quality diagnostic & SHAP figures
 ├── requirements.txt
@@ -185,7 +186,7 @@ python -m src.explain
 ```bash
 pytest -v
 ```
-*(All 43 unit tests covering preprocessing, feature engineering, prediction, API schemas, database, and explainability pass.)*
+*(All 49 unit tests covering preprocessing, feature engineering, prediction, API schemas, database, and explainability pass.)*
 
 ### 7. Launch FastAPI REST Service
 ```bash
@@ -194,20 +195,24 @@ uvicorn api.main:app --host 127.0.0.1 --port 8000
 - Interactive Swagger UI: `http://127.0.0.1:8000/docs`
 - Endpoints:
   - `GET  /health` - System readiness and model metadata.
-  - `POST /predict` - Churn probability and classification label.
-  - `POST /explain` - Top SHAP feature contributions and retention recommendations.
+  - `GET  /customers/{customer_id}` - Retrieve stored customer account profile from database.
+  - `POST /predict/{customer_id}` - Customer ID-based scoring with SHAP, LIME, and retention recommendations.
+  - `POST /predict` - Direct inference for raw feature payload.
+  - `POST /explain` - Direct explanation for raw feature payload.
   - `POST /predict/batch` - Multi-customer batch scoring.
   - `GET  /predictions/recent` - In-database audit history of scored customers.
+  - `GET  /predictions/history` - Filterable historical predictions with risk segments.
+  - `GET  /model/metrics` - Model evaluation and benchmark metrics.
 
 ### 8. Launch Streamlit Interactive Dashboard
 ```bash
 streamlit run app/streamlit_app.py
 ```
 Dashboard features:
-1. **Executive Overview & EDA**: Churn distribution, contract breakdowns, tenure distributions, correlation matrices.
-2. **Model Comparison & Thresholds**: CV leaderboard, test set comparison, live threshold slider, ROC/PR curves, reliability diagram.
-3. **Single-Customer Risk Predictor**: Form with presets, live risk gauge, interactive SHAP waterfall bar chart, tailored retention action cards.
-4. **Global Explainability**: SHAP beeswarm, bar importance, interaction plots, and LIME comparative breakdown.
+1. **Model Performance**: CV leaderboard, test set comparison, validation-selected thresholds, diagnostic curves.
+2. **Customer Churn Prediction (Live ID-Based)**: Search existing customer by ID, view basic account profile, churn probability & risk segment, SHAP feature attributions, LIME surrogate rules, prioritized retention recommendations, complete customer profile, and optional manual prediction.
+3. **Explainable AI**: SHAP beeswarm, bar importance, interaction plots, and LIME comparative consensus.
+4. **Prediction History**: Filterable audit trail of persisted customer inferences.
 
 ---
 

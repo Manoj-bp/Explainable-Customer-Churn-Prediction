@@ -14,6 +14,7 @@ Tests verify:
 
 import os
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 # Set SQLite override for test execution
@@ -24,11 +25,13 @@ from api.main import (
     ChurnPredictionResponse,
     HealthResponse,
     explain,
+    get_customer,
     get_historical_predictions,
     get_metrics,
     health_check,
     predict,
     predict_batch,
+    predict_by_customer_id,
 )
 from src.predict import get_predictor
 
@@ -196,3 +199,61 @@ def test_pydantic_validation_negative_tenure(valid_customer_dict):
     bad["tenure"] = -10.0
     with pytest.raises(ValidationError):
         CustomerInput(**bad)
+
+
+# ---------------------------------------------------------------------------
+# Tests for Customer ID Lookup and ID-Based Prediction Endpoints
+# ---------------------------------------------------------------------------
+def test_get_customer_valid_id():
+    """Existing customer ID retrieves customer profile dict with 200."""
+    cust = get_customer("0002-ORFBO")
+    assert cust is not None
+    assert cust["customer_id"] == "0002-ORFBO"
+    assert cust["contract"] in ["Monthly", "One year", "Two year"]
+    assert cust["tenure"] >= 0
+
+
+def test_get_customer_invalid_id_raises_404():
+    """Unknown customer ID raises HTTP 404 with standard guidance message."""
+    with pytest.raises(HTTPException) as exc_info:
+        get_customer("NON-EXISTENT-CUST-9999")
+    assert exc_info.value.status_code == 404
+    assert "Customer ID not found" in exc_info.value.detail
+
+
+def test_get_customer_empty_id_raises_422():
+    """Empty customer ID raises HTTP 422."""
+    with pytest.raises(HTTPException) as exc_info:
+        get_customer("   ")
+    assert exc_info.value.status_code == 422
+
+
+def test_predict_by_customer_id_valid():
+    """Predict by valid Customer ID returns structured ChurnPredictionResponse with SHAP and LIME."""
+    res = predict_by_customer_id("0002-ORFBO", include_lime=True)
+    assert isinstance(res, ChurnPredictionResponse)
+    assert res.customer_id == "0002-ORFBO"
+    assert 0.0 <= res.churn_probability <= 1.0
+    assert res.churn_prediction in [0, 1]
+    assert res.prediction_label in ["Churn", "Retained"]
+    assert res.risk_segment in ["High", "Medium", "Low"]
+    assert len(res.top_shap_features) > 0
+    assert len(res.lime_explanation) > 0
+    assert res.customer_profile is not None
+    assert res.customer_profile["customer_id"] == "0002-ORFBO"
+
+
+def test_predict_by_customer_id_invalid_raises_404():
+    """Predicting non-existent customer ID raises HTTP 404."""
+    with pytest.raises(HTTPException) as exc_info:
+        predict_by_customer_id("CUST-DOES-NOT-EXIST-404")
+    assert exc_info.value.status_code == 404
+    assert "Customer ID not found" in exc_info.value.detail
+
+
+def test_predict_by_customer_id_empty_raises_422():
+    """Empty customer ID raises HTTP 422."""
+    with pytest.raises(HTTPException) as exc_info:
+        predict_by_customer_id("")
+    assert exc_info.value.status_code == 422
+

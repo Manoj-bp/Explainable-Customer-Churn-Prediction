@@ -426,6 +426,44 @@ def log_full_prediction(
         session.close()
 
 
+def get_customer_by_id(customer_id: str, engine=None) -> Optional[Dict[str, Any]]:
+    """Retrieve raw customer profile dict by customer_id from customers table."""
+    engine = engine or get_engine()
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    try:
+        cust = session.query(CustomerRecord).filter(CustomerRecord.customer_id == str(customer_id).strip()).first()
+        if not cust:
+            return None
+        return {
+            "customer_id": cust.customer_id,
+            "gender": cust.gender,
+            "senior_citizen": cust.senior_citizen,
+            "partner": cust.partner,
+            "dependents": cust.dependents,
+            "tenure": cust.tenure,
+            "phone_service": cust.phone_service,
+            "multiple_lines": cust.multiple_lines,
+            "internet_service": cust.internet_service,
+            "online_security": cust.online_security,
+            "online_backup": cust.online_backup,
+            "device_protection": cust.device_protection,
+            "tech_support": cust.tech_support,
+            "streaming_tv": cust.streaming_tv,
+            "streaming_movies": cust.streaming_movies,
+            "contract": cust.contract,
+            "paperless_billing": cust.paperless_billing,
+            "payment_method": cust.payment_method,
+            "monthly_charges": cust.monthly_charges,
+            "total_charges": cust.total_charges,
+            "churn": cust.churn,
+            "data_split": cust.data_split,
+            "created_at": cust.created_at.isoformat() if cust.created_at else None,
+        }
+    finally:
+        session.close()
+
+
 def get_prediction_history(
     limit: int = 50,
     risk_segment: Optional[str] = None,

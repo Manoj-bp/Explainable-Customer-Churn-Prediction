@@ -32,8 +32,52 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from src.config import MODELS_DIR, SCHEMA_FILE, logger
-from src.database import get_engine, get_prediction_history, get_recent_predictions, init_database
+from src.database import get_customer_by_id, get_engine, get_prediction_history, get_recent_predictions, init_database
 from src.predict import get_predictor
+
+
+def customer_record_to_model_dict(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Convert database CustomerRecord dictionary into model input dictionary."""
+    try:
+        sc = int(rec.get("senior_citizen", 0))
+    except (ValueError, TypeError):
+        sc = 0
+    try:
+        tenure = float(rec.get("tenure", 0))
+    except (ValueError, TypeError):
+        tenure = 0.0
+    try:
+        mc = float(rec.get("monthly_charges", 0.0))
+    except (ValueError, TypeError):
+        mc = 0.0
+    tc_val = rec.get("total_charges")
+    try:
+        tc = float(tc_val) if tc_val is not None else 0.0
+    except (ValueError, TypeError):
+        tc = 0.0
+
+    return {
+        "customerID": str(rec.get("customer_id", "CUST-UNKNOWN")).strip(),
+        "gender": str(rec.get("gender", "Female")),
+        "SeniorCitizen": sc,
+        "Partner": str(rec.get("partner", "No")),
+        "Dependents": str(rec.get("dependents", "No")),
+        "tenure": tenure,
+        "PhoneService": str(rec.get("phone_service", "Yes")),
+        "MultipleLines": str(rec.get("multiple_lines", "No")),
+        "InternetService": str(rec.get("internet_service", "No")),
+        "OnlineSecurity": str(rec.get("online_security", "No")),
+        "OnlineBackup": str(rec.get("online_backup", "No")),
+        "DeviceProtection": str(rec.get("device_protection", "No")),
+        "TechSupport": str(rec.get("tech_support", "No")),
+        "StreamingTV": str(rec.get("streaming_tv", "No")),
+        "StreamingMovies": str(rec.get("streaming_movies", "No")),
+        "Contract": str(rec.get("contract", "Monthly")),
+        "PaperlessBilling": str(rec.get("paperless_billing", "Yes")),
+        "PaymentMethod": str(rec.get("payment_method", "Manual")),
+        "MonthlyCharges": mc,
+        "TotalCharges": tc,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +261,9 @@ class ChurnPredictionResponse(BaseModel):
     risk_segment: str
     decision_threshold: float
     model_version: str
+    customer_profile: Optional[Dict[str, Any]] = None
     top_shap_features: Optional[List[Dict[str, Any]]] = None
+    lime_explanation: Optional[List[Dict[str, Any]]] = None
     recommendations: Optional[List[Dict[str, Any]]] = None
 
     # Backward compatibility aliases
@@ -304,6 +350,82 @@ def predict(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Prediction failed: {exc}")
+
+
+@app.get("/customers/{customer_id}", tags=["Customer"])
+def get_customer(customer_id: str):
+    """Retrieve raw customer profile from database by Customer ID."""
+    clean_id = str(customer_id).strip()
+    if not clean_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Customer ID must not be empty.",
+        )
+    try:
+        cust = get_customer_by_id(clean_id)
+    except Exception as exc:
+        logger.error(f"Database error during customer lookup: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database service unavailable during customer profile lookup.",
+        )
+
+    if not cust:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer ID not found. Please verify the ID or add a new customer profile.",
+        )
+    return cust
+
+
+@app.post("/predict/{customer_id}", response_model=ChurnPredictionResponse, tags=["Inference"])
+def predict_by_customer_id(
+    customer_id: str,
+    threshold: Optional[float] = None,
+    include_lime: bool = True,
+):
+    """Fetch customer from database, score using trained pipeline, return SHAP, LIME, and retention recommendations."""
+    clean_id = str(customer_id).strip()
+    if not clean_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Customer ID must not be empty.",
+        )
+    try:
+        cust = get_customer_by_id(clean_id)
+    except Exception as exc:
+        logger.error(f"Database error during customer scoring lookup: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database service unavailable during customer retrieval.",
+        )
+
+    if not cust:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer ID not found. Please verify the ID or add a new customer profile.",
+        )
+
+    model_input = customer_record_to_model_dict(cust)
+    predictor = get_predictor()
+    try:
+        result = predictor.predict_single(
+            model_input,
+            threshold=threshold,
+            include_shap=True,
+            include_lime=include_lime,
+            log_to_db=True,
+        )
+        result["customer_profile"] = cust
+        return ChurnPredictionResponse(**result)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Inference error for customer {clean_id}: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Prediction pipeline error: {exc}",
+        )
 
 
 @app.post("/explain", response_model=ChurnPredictionResponse, tags=["Explainability"])

@@ -38,8 +38,8 @@ API_BASE_URL = "http://127.0.0.1:8000"
 
 # Streamlit Page Config
 st.set_page_config(
-    page_title="Telco Churn XAI Platform",
-    page_icon="📊",
+    page_title="ChurnSense – Customer Intelligence Platform",
+    page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -49,33 +49,65 @@ st.markdown(
     """
     <style>
     .metric-card {
-        background-color: #f8f9fa;
-        border-radius: 8px;
-        padding: 15px;
-        border-left: 5px solid #2b5c8f;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        background-color: #f8fafc;
+        border-radius: 10px;
+        padding: 16px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05);
         margin-bottom: 12px;
     }
+    .result-card {
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+        margin-bottom: 16px;
+    }
+    .result-card-high {
+        background-color: #fef2f2;
+        border: 1px solid #fecaca;
+    }
+    .result-card-medium {
+        background-color: #fffbeb;
+        border: 1px solid #fde68a;
+    }
+    .result-card-low {
+        background-color: #f0fdf4;
+        border: 1px solid #bbf7d0;
+    }
     .badge-high {
-        background-color: #ffebee;
-        color: #c62828;
-        padding: 4px 10px;
-        border-radius: 4px;
-        font-weight: bold;
+        background-color: #fee2e2;
+        color: #b91c1c;
+        padding: 4px 12px;
+        border-radius: 9999px;
+        font-weight: 700;
+        font-size: 13px;
+        border: 1px solid #fca5a5;
     }
     .badge-medium {
-        background-color: #fff8e1;
-        color: #f57f17;
-        padding: 4px 10px;
-        border-radius: 4px;
-        font-weight: bold;
+        background-color: #fef3c7;
+        color: #b45309;
+        padding: 4px 12px;
+        border-radius: 9999px;
+        font-weight: 700;
+        font-size: 13px;
+        border: 1px solid #fcd34d;
     }
     .badge-low {
-        background-color: #e8f5e9;
-        color: #2e7d32;
-        padding: 4px 10px;
-        border-radius: 4px;
-        font-weight: bold;
+        background-color: #dcfce7;
+        color: #15803d;
+        padding: 4px 12px;
+        border-radius: 9999px;
+        font-weight: 700;
+        font-size: 13px;
+        border: 1px solid #86efac;
+    }
+    .action-card {
+        background-color: #f0fdf4;
+        border-left: 4px solid #16a34a;
+        border-radius: 8px;
+        padding: 14px 16px;
+        margin-bottom: 10px;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.04);
     }
     </style>
     """,
@@ -144,27 +176,37 @@ def check_api_health() -> Dict[str, Any]:
 
 API_HEALTH = check_api_health()
 
-# Sidebar Navigation
-st.sidebar.title("Telco Churn XAI")
-st.sidebar.markdown("**Enterprise Retention & Explainability**")
+# Sidebar: Project Logo & Branding
+LOGO_PATH = ROOT_DIR / "app" / "assets" / "logo.png"
+if LOGO_PATH.exists():
+    st.sidebar.image(str(LOGO_PATH), use_container_width=True)
+else:
+    st.sidebar.title("ChurnSense")
+
+st.sidebar.markdown("<p style='text-align: center; color: #475569; font-size: 13px; font-weight: 600; margin-top: -10px;'>Customer Intelligence Platform</p>", unsafe_allow_html=True)
+st.sidebar.markdown("<p style='text-align: center; color: #0284c7; font-size: 12px; font-weight: 500; margin-top: -12px;'>Predict • Explain • Retain</p>", unsafe_allow_html=True)
 
 if API_HEALTH:
-    st.sidebar.success(f"FastAPI Backend: Online ({API_HEALTH.get('model_name', 'Active')})")
+    st.sidebar.success(f"● FastAPI Online ({API_HEALTH.get('model_name', 'Active')})")
 else:
-    st.sidebar.warning("FastAPI Backend: Offline (Run: `uvicorn api.main:app --port 8000`)")
+    st.sidebar.warning("○ FastAPI Offline (`uvicorn api.main:app`)")
 
+st.sidebar.markdown("---")
+
+# Navigation radio with label removed
 page = st.sidebar.radio(
-    "Navigation",
+    "",
     [
         "1. Model Performance",
         "2. Live Customer Prediction",
         "3. Explainable AI",
         "4. Prediction History",
     ],
+    label_visibility="collapsed",
 )
 
 st.sidebar.markdown("---")
-st.sidebar.caption("Google DeepMind ML System | Local Deployment")
+st.sidebar.caption("ChurnSense ML System | Local Deployment")
 
 
 # ---------------------------------------------------------------------------
@@ -252,144 +294,382 @@ if page == "1. Model Performance":
 
 
 # ---------------------------------------------------------------------------
-# PAGE 2: LIVE CUSTOMER PREDICTION
+# PAGE 2: LIVE CUSTOMER PREDICTION (CUSTOMER ID-BASED INTELLIGENCE)
 # ---------------------------------------------------------------------------
 elif page == "2. Live Customer Prediction":
-    st.title("🎯 Live Customer Churn Risk Prediction")
+    # 1. Header with Status Badge
+    hdr_col1, hdr_col2 = st.columns([3, 1])
+    with hdr_col1:
+        st.markdown(
+            """
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 2px;">
+                <span style="font-size: 24px; font-weight: 800; color: #1e3a8a;">ChurnSense</span>
+                <span style="background: #e0f2fe; color: #0284c7; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600;">Customer Intelligence Platform</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with hdr_col2:
+        if API_HEALTH:
+            st.markdown(
+                '<div style="text-align: right; padding-top: 6px;"><span style="background: #dcfce7; color: #15803d; padding: 4px 12px; border-radius: 14px; font-weight: 600; font-size: 13px; border: 1px solid #86efac;">● API Connected</span></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div style="text-align: right; padding-top: 6px;"><span style="background: #fee2e2; color: #b91c1c; padding: 4px 12px; border-radius: 14px; font-weight: 600; font-size: 13px; border: 1px solid #fca5a5;">○ API Offline</span></div>',
+                unsafe_allow_html=True,
+            )
+
+    st.title("Customer Churn Prediction")
     st.markdown(
-        "Enter customer subscription parameters. All categorical options are restricted "
-        "to validated training categories loaded from `models/schema.json`."
+        "Enter an existing customer ID to analyze churn risk, understand the reasons behind customer risk, "
+        "and discover possible retention strategies."
     )
 
-    with st.form("customer_prediction_form"):
-        st.subheader("Account & Demographics")
-        r1_c1, r1_c2, r1_c3, r1_c4 = st.columns(4)
-        with r1_c1:
-            customer_id = st.text_input("Customer ID", value="CUST-8801")
-        with r1_c2:
-            gender = st.selectbox("Gender", options=SCHEMA.get("gender", ["Female", "Male"]))
-        with r1_c3:
-            senior_citizen = st.selectbox("Senior Citizen", options=SCHEMA.get("SeniorCitizen", ["0", "1"]))
-        with r1_c4:
-            tenure = st.number_input("Tenure (Months)", min_value=0.0, max_value=72.0, value=2.0, step=1.0)
+    # 2. Customer Search Section
+    st.markdown("---")
+    s_col1, s_col2 = st.columns([4, 1.2])
+    with s_col1:
+        customer_id_query = st.text_input(
+            "Customer ID",
+            value=st.session_state.get("last_searched_id", "0002-ORFBO"),
+            placeholder="e.g. 0002-ORFBO, 0003-MKNFE, 7590-VHVEG, CUST-8801",
+            help="Enter a unique Customer ID stored in the PostgreSQL database.",
+        )
+    with s_col2:
+        st.write("")
+        st.write("")
+        analyze_btn = st.button("🔍 Analyze Customer", type="primary", use_container_width=True)
 
-        r2_c1, r2_c2 = st.columns(2)
-        with r2_c1:
-            partner = st.selectbox("Partner", options=SCHEMA.get("Partner", ["No", "Yes"]))
-        with r2_c2:
-            dependents = st.selectbox("Dependents", options=SCHEMA.get("Dependents", ["No", "Yes"]))
-
-        st.subheader("Services & Subscriptions")
-        r3_c1, r3_c2, r3_c3, r3_c4 = st.columns(4)
-        with r3_c1:
-            phone_service = st.selectbox("Phone Service", options=SCHEMA.get("PhoneService", ["Yes", "No"]))
-        with r3_c2:
-            multiple_lines = st.selectbox("Multiple Lines", options=SCHEMA.get("MultipleLines", ["No", "Yes"]))
-        with r3_c3:
-            internet_service = st.selectbox("Internet Service", options=SCHEMA.get("InternetService", ["Fiber optic", "DSL", "No"]))
-        with r3_c4:
-            contract = st.selectbox("Contract", options=SCHEMA.get("Contract", ["Monthly", "One year", "Two year"]))
-
-        r4_c1, r4_c2, r4_c3, r4_c4 = st.columns(4)
-        with r4_c1:
-            online_sec = st.selectbox("Online Security", options=SCHEMA.get("OnlineSecurity", ["No", "Yes"]))
-        with r4_c2:
-            online_bkp = st.selectbox("Online Backup", options=SCHEMA.get("OnlineBackup", ["No", "Yes"]))
-        with r4_c3:
-            dev_prot = st.selectbox("Device Protection", options=SCHEMA.get("DeviceProtection", ["No", "Yes"]))
-        with r4_c4:
-            tech_supp = st.selectbox("Tech Support", options=SCHEMA.get("TechSupport", ["No", "Yes"]))
-
-        r5_c1, r5_c2 = st.columns(2)
-        with r5_c1:
-            stream_tv = st.selectbox("Streaming TV", options=SCHEMA.get("StreamingTV", ["Yes", "No"]))
-        with r5_c2:
-            stream_mov = st.selectbox("Streaming Movies", options=SCHEMA.get("StreamingMovies", ["Yes", "No"]))
-
-        st.subheader("Billing & Payment")
-        r6_c1, r6_c2, r6_c3, r6_c4 = st.columns(4)
-        with r6_c1:
-            paperless = st.selectbox("Paperless Billing", options=SCHEMA.get("PaperlessBilling", ["Yes", "No"]))
-        with r6_c2:
-            payment_method = st.selectbox("Payment Method", options=SCHEMA.get("PaymentMethod", ["Manual", "Bank transfer (automatic)", "Credit card (automatic)"]))
-        with r6_c3:
-            monthly_charges = st.number_input("Monthly Charges ($)", min_value=18.0, max_value=120.0, value=85.0, step=0.5)
-        with r6_c4:
-            total_charges = st.number_input("Total Charges ($)", min_value=0.0, max_value=9000.0, value=170.0, step=1.0)
-
-        submitted = st.form_submit_button("Predict Churn Risk", type="primary")
-
-    if submitted:
-        payload = {
-            "customerID": customer_id,
-            "gender": gender,
-            "SeniorCitizen": int(senior_citizen),
-            "Partner": partner,
-            "Dependents": dependents,
-            "tenure": float(tenure),
-            "PhoneService": phone_service,
-            "MultipleLines": multiple_lines,
-            "InternetService": internet_service,
-            "OnlineSecurity": online_sec,
-            "OnlineBackup": online_bkp,
-            "DeviceProtection": dev_prot,
-            "TechSupport": tech_supp,
-            "StreamingTV": stream_tv,
-            "StreamingMovies": stream_mov,
-            "Contract": contract,
-            "PaperlessBilling": paperless,
-            "PaymentMethod": payment_method,
-            "MonthlyCharges": float(monthly_charges),
-            "TotalCharges": float(total_charges),
-        }
-
-        with st.spinner("Scoring customer via FastAPI service..."):
+    # Execute Customer Analysis via FastAPI
+    if analyze_btn and customer_id_query.strip():
+        clean_id = customer_id_query.strip()
+        st.session_state["last_searched_id"] = clean_id
+        with st.spinner(f"Retrieving customer record & scoring churn risk via FastAPI..."):
             try:
-                resp = requests.post(f"{API_BASE_URL}/predict", json=payload, timeout=5.0)
+                resp = requests.post(f"{API_BASE_URL}/predict/{clean_id}", timeout=10.0)
                 if resp.status_code == 200:
-                    pred = resp.json()
-                    st.success("Customer Scored Successfully via FastAPI Backend")
+                    st.session_state["analyzed_prediction"] = resp.json()
+                    st.session_state["search_error"] = None
+                elif resp.status_code == 404:
+                    st.session_state["analyzed_prediction"] = None
+                    st.session_state["search_error"] = (
+                        "Customer ID not found. Please verify the ID or add a new customer profile."
+                    )
+                else:
+                    st.session_state["analyzed_prediction"] = None
+                    st.session_state["search_error"] = f"API Error ({resp.status_code}): {resp.text}"
+            except Exception as exc:
+                st.session_state["analyzed_prediction"] = None
+                st.session_state["search_error"] = f"Could not connect to FastAPI at {API_BASE_URL}: {exc}"
 
-                    proba = pred["churn_probability"]
-                    risk_seg = pred["risk_segment"]
-                    threshold = pred["decision_threshold"]
+    # Display Search Error if any
+    if st.session_state.get("search_error"):
+        st.warning(f"⚠️ {st.session_state['search_error']}")
 
-                    res_col1, res_col2, res_col3, res_col4 = st.columns(4)
-                    with res_col1:
-                        st.metric("Churn Probability", f"{proba:.1%}")
-                    with res_col2:
-                        st.metric("Predicted Status", pred["prediction_label"])
-                    with res_col3:
-                        badge_cls = "badge-high" if risk_seg == "High" else "badge-medium" if risk_seg == "Medium" else "badge-low"
-                        st.markdown(f"**Risk Segment:** <span class='{badge_cls}'>{risk_seg}</span>", unsafe_allow_html=True)
-                    with res_col4:
-                        st.metric("Threshold Applied", f"{threshold:.2f}")
+    # Render Prediction & Intelligence if available
+    analyzed_data = st.session_state.get("analyzed_prediction")
+    if analyzed_data:
+        profile = analyzed_data.get("customer_profile", {})
+        proba = analyzed_data["churn_probability"]
+        risk_seg = analyzed_data["risk_segment"]
+        threshold = analyzed_data["decision_threshold"]
+        pred_label = analyzed_data.get("prediction_label", "Retained")
+        is_churn = analyzed_data.get("churn_prediction", 0) == 1
 
-                    # Risk gauge visual
-                    fig = go.Figure(
-                        go.Indicator(
-                            mode="gauge+number",
-                            value=proba * 100,
-                            title={"text": "Churn Risk Index (%)"},
-                            gauge={
-                                "axis": {"range": [0, 100]},
-                                "bar": {"color": "#c62828" if proba >= 0.70 else "#f57f17" if proba >= threshold else "#2e7d32"},
-                                "steps": [
-                                    {"range": [0, threshold * 100], "color": "#e8f5e9"},
-                                    {"range": [threshold * 100, 70], "color": "#fff8e1"},
-                                    {"range": [70, 100], "color": "#ffebee"},
-                                ],
-                                "threshold": {"line": {"color": "black", "width": 3}, "thickness": 0.75, "value": threshold * 100},
-                            },
+        # A. Basic Customer Information Card (Fetched from DB)
+        if profile:
+            st.markdown(
+                f"""
+                <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 20px; margin-top: 10px; margin-bottom: 20px;">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px;">
+                        <div><span style="color: #64748b; font-size: 11px; text-transform: uppercase; font-weight: 700;">Customer ID</span><div style="font-size: 15px; font-weight: 700; color: #0f172a;">{analyzed_data.get('customer_id')}</div></div>
+                        <div><span style="color: #64748b; font-size: 11px; text-transform: uppercase; font-weight: 700;">Tenure</span><div style="font-size: 15px; font-weight: 700; color: #0f172a;">{profile.get('tenure', 'N/A')} months</div></div>
+                        <div><span style="color: #64748b; font-size: 11px; text-transform: uppercase; font-weight: 700;">Contract</span><div style="font-size: 15px; font-weight: 700; color: #0f172a;">{profile.get('contract', 'N/A')}</div></div>
+                        <div><span style="color: #64748b; font-size: 11px; text-transform: uppercase; font-weight: 700;">Internet</span><div style="font-size: 15px; font-weight: 700; color: #0f172a;">{profile.get('internet_service', 'N/A')}</div></div>
+                        <div><span style="color: #64748b; font-size: 11px; text-transform: uppercase; font-weight: 700;">Monthly Charges</span><div style="font-size: 15px; font-weight: 700; color: #0f172a;">${float(profile.get('monthly_charges', 0)):.2f}</div></div>
+                        <div><span style="color: #64748b; font-size: 11px; text-transform: uppercase; font-weight: 700;">Payment Method</span><div style="font-size: 15px; font-weight: 700; color: #0f172a;">{profile.get('payment_method', 'N/A')}</div></div>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        # B. Prediction Result Section
+        res_hdr_c1, res_hdr_c2 = st.columns([3, 1])
+        with res_hdr_c1:
+            st.subheader("Prediction Result")
+        with res_hdr_c2:
+            badge_class = "badge-high" if risk_seg == "High" else "badge-medium" if risk_seg == "Medium" else "badge-low"
+            st.markdown(f"<div style='text-align: right; padding-top: 10px;'><span class='{badge_class}'>{risk_seg} Risk</span></div>", unsafe_allow_html=True)
+
+        res_c1, res_c2 = st.columns([1.5, 1])
+        with res_c1:
+            # Result Metric Cards
+            card_class = "result-card-high" if risk_seg == "High" else "result-card-medium" if risk_seg == "Medium" else "result-card-low"
+            prob_color = "#dc2626" if risk_seg == "High" else "#d97706" if risk_seg == "Medium" else "#16a34a"
+            status_desc = "Likely to churn" if is_churn else "Likely to retain"
+
+            sub_c1, sub_c2 = st.columns(2)
+            with sub_c1:
+                st.markdown(
+                    f"""
+                    <div class="result-card {card_class}">
+                        <div style="font-size: 12px; color: #64748b; font-weight: 700; text-transform: uppercase;">Churn Probability</div>
+                        <div style="font-size: 38px; font-weight: 800; color: {prob_color}; margin-top: 4px;">{proba:.1%}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with sub_c2:
+                st.markdown(
+                    f"""
+                    <div class="result-card {card_class}">
+                        <div style="font-size: 12px; color: #64748b; font-weight: 700; text-transform: uppercase;">Prediction</div>
+                        <div style="font-size: 26px; font-weight: 800; color: #0f172a; margin-top: 12px;">{status_desc}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+            # Metadata details row
+            st.markdown(
+                f"""
+                <div style="display: flex; gap: 15px; font-size: 13px; color: #475569; padding: 4px 6px;">
+                    <div><strong>Applied Cutoff:</strong> {threshold:.2f} (F1-optimal)</div>
+                    <div>•</div>
+                    <div><strong>Model:</strong> {analyzed_data.get('model_version', 'RandomForest-v2.0')}</div>
+                    <div>•</div>
+                    <div><strong>Audit Status:</strong> Logged to DB</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        with res_c2:
+            # Probability Gauge
+            fig_gauge = go.Figure(
+                go.Indicator(
+                    mode="gauge+number",
+                    value=proba * 100,
+                    number={"suffix": "%", "font": {"size": 26, "color": prob_color}},
+                    title={"text": "Churn Risk Index", "font": {"size": 13, "color": "#475569"}},
+                    gauge={
+                        "axis": {"range": [0, 100], "tickwidth": 1},
+                        "bar": {"color": prob_color, "thickness": 0.25},
+                        "steps": [
+                            {"range": [0, threshold * 100], "color": "#f0fdf4"},
+                            {"range": [threshold * 100, 70], "color": "#fffbeb"},
+                            {"range": [70, 100], "color": "#fef2f2"},
+                        ],
+                        "threshold": {
+                            "line": {"color": "#0f172a", "width": 3},
+                            "thickness": 0.8,
+                            "value": threshold * 100,
+                        },
+                    },
+                )
+            )
+            fig_gauge.update_layout(height=200, margin=dict(l=15, r=15, t=25, b=15))
+            st.plotly_chart(fig_gauge, use_container_width=True)
+
+        # C. Why Is This Customer at Risk? (SHAP Feature Attributions)
+        st.markdown("---")
+        st.subheader("Why is this customer at risk?")
+        st.caption("Illustrative reasons derived from the model's actual SHAP output.")
+
+        shap_features = analyzed_data.get("top_shap_features", [])
+        if shap_features:
+            df_shap_plot = pd.DataFrame(shap_features)
+            # Add direction and influence strength
+            df_shap_plot["direction"] = df_shap_plot["shap_value"].apply(
+                lambda v: "Increases Churn Risk" if v > 0 else "Reduces Churn Risk"
+            )
+            df_shap_plot["bar_color"] = df_shap_plot["shap_value"].apply(
+                lambda v: "#2563eb" if v > 0 else "#059669"
+            )
+            df_shap_plot["abs_shap"] = df_shap_plot["shap_value"].abs()
+
+            # Plot horizontal bar chart
+            fig_shap = go.Figure()
+            for direction_name, color in [("Increases Churn Risk", "#2563eb"), ("Reduces Churn Risk", "#059669")]:
+                subset = df_shap_plot[df_shap_plot["direction"] == direction_name]
+                if not subset.empty:
+                    fig_shap.add_trace(
+                        go.Bar(
+                            y=subset["feature"],
+                            x=subset["shap_value"],
+                            orientation="h",
+                            name=direction_name,
+                            marker_color=color,
+                            text=[f"{v:+.3f} (Value: {val})" for v, val in zip(subset["shap_value"], subset["value"])],
+                            textposition="auto",
                         )
                     )
-                    fig.update_layout(height=260, margin=dict(l=20, r=20, t=30, b=20))
-                    st.plotly_chart(fig, use_container_width=True)
 
-                else:
-                    st.error(f"API Error ({resp.status_code}): {resp.text}")
-            except Exception as e:
-                st.error(f"Could not connect to FastAPI at {API_BASE_URL}: {e}")
+            fig_shap.update_layout(
+                barmode="relative",
+                height=260,
+                margin=dict(l=10, r=10, t=10, b=10),
+                xaxis=dict(title="SHAP Attribution (Log-odds Impact on Churn)", zeroline=True, zerolinewidth=2, zerolinecolor="#94a3b8"),
+                yaxis=dict(autorange="reversed"),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            st.plotly_chart(fig_shap, use_container_width=True)
+        else:
+            st.info("SHAP feature attributions not generated for this inference.")
+
+        # D. Recommended Actions (Targeted Retention Playbooks)
+        st.markdown("---")
+        st.subheader("Recommended Actions")
+        recommendations = analyzed_data.get("recommendations", [])
+        if recommendations:
+            for rec in recommendations:
+                pri = rec.get("priority", "Medium")
+                pri_color = "#dc2626" if pri == "High" else "#d97706" if pri == "Medium" else "#16a34a"
+                pri_bg = "#fee2e2" if pri == "High" else "#fef3c7" if pri == "Medium" else "#dcfce7"
+
+                st.markdown(
+                    f"""
+                    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; border-radius: 8px; padding: 14px 18px; margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                            <span style="font-weight: 700; color: #14532d; font-size: 15px;">✓ {rec.get('action')}</span>
+                            <span style="background: {pri_bg}; color: {pri_color}; font-weight: 700; font-size: 11px; padding: 2px 10px; border-radius: 12px; border: 1px solid {pri_color}40;">{pri} Priority</span>
+                        </div>
+                        <div style="font-size: 13px; color: #334155;"><strong>Risk Factor:</strong> {rec.get('risk_factor')}</div>
+                        <div style="font-size: 12px; color: #64748b; margin-top: 3px;"><strong>Evidence:</strong> {rec.get('evidence_value')}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.info("No immediate high-priority intervention triggers detected for this account.")
+
+        # E. Expandable LIME Explanation
+        with st.expander("🔬 Explore LIME Explanation", expanded=False):
+            st.markdown(
+                "*LIME (Local Interpretable Model-agnostic Explanations) builds a local linear surrogate model "
+                "around this customer's exact features to explain the model's decision boundary.*"
+            )
+            lime_records = analyzed_data.get("lime_explanation", [])
+            if lime_records:
+                df_lime = pd.DataFrame(lime_records)
+                df_lime.columns = ["Local Feature Rule", "Weight (Contribution)"]
+                st.dataframe(df_lime.style.format({"Weight (Contribution)": "{:+.4f}"}), use_container_width=True)
+            else:
+                st.info("LIME local explanation is not available for this record.")
+
+        # F. Expandable Complete Customer Profile
+        with st.expander("📋 View Complete Customer Profile", expanded=False):
+            if profile:
+                profile_rows = [
+                    {"Feature / Column": k.replace("_", " ").title(), "Stored Value": str(v)}
+                    for k, v in profile.items()
+                ]
+                st.dataframe(pd.DataFrame(profile_rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("Customer profile attributes not available.")
+
+    # G. Secondary Section: Add New Customer / Manual Prediction
+    st.markdown("---")
+    with st.expander("➕ Add New Customer / Manual Prediction", expanded=False):
+        st.markdown(
+            "Use this form to test a new or prospective customer not yet registered in the database. "
+            "All categories are strictly checked against `models/schema.json`."
+        )
+
+        with st.form("manual_customer_prediction_form"):
+            st.subheader("Account & Demographics")
+            r1_c1, r1_c2, r1_c3, r1_c4 = st.columns(4)
+            with r1_c1:
+                man_customer_id = st.text_input("Customer ID", value="PROSPECT-01")
+            with r1_c2:
+                man_gender = st.selectbox("Gender", options=SCHEMA.get("gender", ["Female", "Male"]))
+            with r1_c3:
+                man_senior = st.selectbox("Senior Citizen", options=SCHEMA.get("SeniorCitizen", ["0", "1"]))
+            with r1_c4:
+                man_tenure = st.number_input("Tenure (Months)", min_value=0.0, max_value=72.0, value=2.0, step=1.0)
+
+            r2_c1, r2_c2 = st.columns(2)
+            with r2_c1:
+                man_partner = st.selectbox("Partner", options=SCHEMA.get("Partner", ["No", "Yes"]))
+            with r2_c2:
+                man_dependents = st.selectbox("Dependents", options=SCHEMA.get("Dependents", ["No", "Yes"]))
+
+            st.subheader("Services & Subscriptions")
+            r3_c1, r3_c2, r3_c3, r3_c4 = st.columns(4)
+            with r3_c1:
+                man_phone = st.selectbox("Phone Service", options=SCHEMA.get("PhoneService", ["Yes", "No"]))
+            with r3_c2:
+                man_lines = st.selectbox("Multiple Lines", options=SCHEMA.get("MultipleLines", ["No", "Yes"]))
+            with r3_c3:
+                man_internet = st.selectbox("Internet Service", options=SCHEMA.get("InternetService", ["Fiber optic", "DSL", "No"]))
+            with r3_c4:
+                man_contract = st.selectbox("Contract", options=SCHEMA.get("Contract", ["Monthly", "One year", "Two year"]))
+
+            r4_c1, r4_c2, r4_c3, r4_c4 = st.columns(4)
+            with r4_c1:
+                man_online_sec = st.selectbox("Online Security", options=SCHEMA.get("OnlineSecurity", ["No", "Yes"]))
+            with r4_c2:
+                man_online_bkp = st.selectbox("Online Backup", options=SCHEMA.get("OnlineBackup", ["No", "Yes"]))
+            with r4_c3:
+                man_dev_prot = st.selectbox("Device Protection", options=SCHEMA.get("DeviceProtection", ["No", "Yes"]))
+            with r4_c4:
+                man_tech_supp = st.selectbox("Tech Support", options=SCHEMA.get("TechSupport", ["No", "Yes"]))
+
+            r5_c1, r5_c2 = st.columns(2)
+            with r5_c1:
+                man_stream_tv = st.selectbox("Streaming TV", options=SCHEMA.get("StreamingTV", ["Yes", "No"]))
+            with r5_c2:
+                man_stream_mov = st.selectbox("Streaming Movies", options=SCHEMA.get("StreamingMovies", ["Yes", "No"]))
+
+            st.subheader("Billing & Payment")
+            r6_c1, r6_c2, r6_c3, r6_c4 = st.columns(4)
+            with r6_c1:
+                man_paperless = st.selectbox("Paperless Billing", options=SCHEMA.get("PaperlessBilling", ["Yes", "No"]))
+            with r6_c2:
+                man_payment = st.selectbox("Payment Method", options=SCHEMA.get("PaymentMethod", ["Manual", "Bank transfer (automatic)", "Credit card (automatic)"]))
+            with r6_c3:
+                man_monthly = st.number_input("Monthly Charges ($)", min_value=18.0, max_value=120.0, value=85.0, step=0.5)
+            with r6_c4:
+                man_total = st.number_input("Total Charges ($)", min_value=0.0, max_value=9000.0, value=170.0, step=1.0)
+
+            man_submitted = st.form_submit_button("Predict Manual Prospect", type="primary")
+
+        if man_submitted:
+            payload = {
+                "customerID": man_customer_id,
+                "gender": man_gender,
+                "SeniorCitizen": int(man_senior),
+                "Partner": man_partner,
+                "Dependents": man_dependents,
+                "tenure": float(man_tenure),
+                "PhoneService": man_phone,
+                "MultipleLines": man_lines,
+                "InternetService": man_internet,
+                "OnlineSecurity": man_online_sec,
+                "OnlineBackup": man_online_bkp,
+                "DeviceProtection": man_dev_prot,
+                "TechSupport": man_tech_supp,
+                "StreamingTV": man_stream_tv,
+                "StreamingMovies": man_stream_mov,
+                "Contract": man_contract,
+                "PaperlessBilling": man_paperless,
+                "PaymentMethod": man_payment,
+                "MonthlyCharges": float(man_monthly),
+                "TotalCharges": float(man_total),
+            }
+            with st.spinner("Scoring prospect via FastAPI service..."):
+                try:
+                    resp = requests.post(f"{API_BASE_URL}/explain", json=payload, timeout=5.0)
+                    if resp.status_code == 200:
+                        man_pred = resp.json()
+                        st.success(f"Prospect Scored: Churn Probability = {man_pred['churn_probability']:.1%}, Status = {man_pred['prediction_label']} ({man_pred['risk_segment']} Risk)")
+                    else:
+                        st.error(f"API Error ({resp.status_code}): {resp.text}")
+                except Exception as exc:
+                    st.error(f"Could not connect to FastAPI at {API_BASE_URL}: {exc}")
 
 
 # ---------------------------------------------------------------------------

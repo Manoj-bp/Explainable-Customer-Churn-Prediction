@@ -1,4 +1,4 @@
-﻿# run_all.ps1
+# run_all.ps1
 # Full end-to-end pipeline orchestration for churn-xai (Windows PowerShell)
 # Usage: .\run_all.ps1
 # Prerequisite: PostgreSQL running locally with churn_db created.
@@ -124,3 +124,4 @@ Write-Host "  Next steps:" -ForegroundColor Green
 Write-Host "    uvicorn api.main:app --host 127.0.0.1 --port 8000   # FastAPI" -ForegroundColor Green
 Write-Host "    streamlit run app/streamlit_app.py                   # Dashboard" -ForegroundColor Green
 Write-Host "=" * 70 -ForegroundColor Green
+

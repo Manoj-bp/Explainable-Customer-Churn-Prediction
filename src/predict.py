@@ -17,10 +17,12 @@ import numpy as np
 import pandas as pd
 import shap
 
-from src.config import MODELS_DIR, logger
+from src.config import DATA_PROCESSED_DIR, MODELS_DIR, TARGET_COLUMN, logger
 from src.database import init_database, log_full_prediction
 from src.explain import (
     build_explainer,
+    build_lime_explainer,
+    explain_single_customer_lime,
     generate_retention_recommendations,
     humanize_feature_name,
     translate_drivers_to_business_advice,
@@ -62,6 +64,7 @@ class ChurnPredictor:
             self.decision_threshold = 0.57
 
         self._explainer: Optional[Any] = None
+        self._lime_explainer: Optional[Any] = None
 
         if auto_init_db:
             try:
@@ -77,11 +80,27 @@ class ChurnPredictor:
             self._explainer = build_explainer(self.model)
         return self._explainer
 
+    @property
+    def lime_explainer(self) -> Any:
+        """Lazily initialize LIME explainer from training partition."""
+        if self._lime_explainer is None:
+            train_parquet = DATA_PROCESSED_DIR / "train.parquet"
+            if train_parquet.exists():
+                logger.info("Initializing LIME explainer from train.parquet background...")
+                train_df = pd.read_parquet(train_parquet)
+                drop_cols = [TARGET_COLUMN, "data_split"]
+                X_train = train_df.drop(columns=[c for c in drop_cols if c in train_df.columns])
+                self._lime_explainer = build_lime_explainer(X_train)
+            else:
+                logger.warning("train.parquet not found; LIME explainer unavailable.")
+        return self._lime_explainer
+
     def predict_single(
         self,
         customer_data: Dict[str, Any],
         threshold: Optional[float] = None,
         include_shap: bool = True,
+        include_lime: bool = False,
         log_to_db: bool = True,
     ) -> Dict[str, Any]:
         """Predict churn probability and return explanation for a single customer."""
@@ -109,10 +128,12 @@ class ChurnPredictor:
             "decision_threshold": round(th, 4),
             "model_version": self.model_version,
             "top_shap_features": [],
+            "lime_explanation": [],
             "recommendations": [],
         }
 
         shap_for_db = []
+        lime_for_db = []
         recs_for_db = []
 
         if include_shap:
@@ -163,6 +184,23 @@ class ChurnPredictor:
             shap_for_db = response["top_shap_features"]
             recs_for_db = recs
 
+        if include_lime and self.lime_explainer is not None:
+            try:
+                lime_dict = explain_single_customer_lime(
+                    self.model,
+                    self.lime_explainer,
+                    X_proc.iloc[0].values,
+                    num_features=6,
+                )
+                lime_records = [
+                    {"feature_rule": rule, "weight": round(float(weight), 4)}
+                    for rule, weight in lime_dict.items()
+                ]
+                response["lime_explanation"] = lime_records
+                lime_for_db = lime_records
+            except Exception as e:
+                logger.warning(f"Could not generate LIME explanation: {e}")
+
         if log_to_db:
             try:
                 log_full_prediction(
@@ -173,6 +211,7 @@ class ChurnPredictor:
                     risk_segment=risk_segment,
                     model_version=self.model_version,
                     shap_contributions=shap_for_db,
+                    lime_contributions=lime_for_db,
                     recommendations=recs_for_db,
                 )
             except Exception as e:
