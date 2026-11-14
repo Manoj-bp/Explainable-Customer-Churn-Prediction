@@ -358,7 +358,18 @@ def log_full_prediction(
     engine=None,
 ) -> int:
     """Persist a prediction along with SHAP, LIME, and recommendation records."""
-    engine = engine or get_engine()
+    if engine is None:
+        try:
+            engine = get_engine()
+        except Exception as exc:
+            sqlite_path = PROJECT_ROOT / "churn_production.db"
+            if sqlite_path.exists():
+                logger.warning(f"PostgreSQL unreachable ({exc}); logging prediction to local SQLite database.")
+                engine = create_engine(f"sqlite:///{sqlite_path}")
+            else:
+                logger.error(f"Cannot initialize database engine: {exc}")
+                return -1
+
     Session = sessionmaker(bind=engine)
     session = Session()
 
@@ -428,7 +439,17 @@ def log_full_prediction(
 
 def get_customer_by_id(customer_id: str, engine=None) -> Optional[Dict[str, Any]]:
     """Retrieve raw customer profile dict by customer_id from customers table."""
-    engine = engine or get_engine()
+    if engine is None:
+        try:
+            engine = get_engine()
+        except Exception as exc:
+            sqlite_path = PROJECT_ROOT / "churn_production.db"
+            if sqlite_path.exists():
+                logger.warning(f"PostgreSQL unreachable ({exc}); querying customer from local SQLite database.")
+                engine = create_engine(f"sqlite:///{sqlite_path}")
+            else:
+                raise
+
     Session = sessionmaker(bind=engine)
     session = Session()
     try:
@@ -470,7 +491,17 @@ def get_prediction_history(
     engine=None,
 ) -> List[Dict[str, Any]]:
     """Fetch recent prediction history with risk tier and recommendations."""
-    engine = engine or get_engine()
+    if engine is None:
+        try:
+            engine = get_engine()
+        except Exception as exc:
+            sqlite_path = PROJECT_ROOT / "churn_production.db"
+            if sqlite_path.exists():
+                logger.warning(f"PostgreSQL unreachable ({exc}); querying history from local SQLite database.")
+                engine = create_engine(f"sqlite:///{sqlite_path}")
+            else:
+                raise
+
     Session = sessionmaker(bind=engine)
     session = Session()
 

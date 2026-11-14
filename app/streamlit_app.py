@@ -109,6 +109,20 @@ st.markdown(
         margin-bottom: 10px;
         box-shadow: 0 1px 2px rgba(0,0,0,0.04);
     }
+    div.stButton > button {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+        border-radius: 9999px !important;
+        font-weight: 600 !important;
+        border: none !important;
+        padding: 8px 24px !important;
+        transition: all 0.2s ease-in-out !important;
+    }
+    div.stButton > button:hover {
+        background-color: #1e293b !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25) !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -477,74 +491,94 @@ elif page == "2. Live Customer Prediction":
         # C. Why Is This Customer at Risk? (SHAP Feature Attributions)
         st.markdown("---")
         st.subheader("Why is this customer at risk?")
-        st.caption("Illustrative reasons derived from the model's actual SHAP output.")
+        st.caption("Illustrative reasons only – actual reasons must come from the model's SHAP output.")
 
         shap_features = analyzed_data.get("top_shap_features", [])
         if shap_features:
-            df_shap_plot = pd.DataFrame(shap_features)
-            # Add direction and influence strength
-            df_shap_plot["direction"] = df_shap_plot["shap_value"].apply(
-                lambda v: "Increases Churn Risk" if v > 0 else "Reduces Churn Risk"
-            )
-            df_shap_plot["bar_color"] = df_shap_plot["shap_value"].apply(
-                lambda v: "#2563eb" if v > 0 else "#059669"
-            )
-            df_shap_plot["abs_shap"] = df_shap_plot["shap_value"].abs()
+            max_abs_shap = max([abs(item.get("shap_value", 0.001)) for item in shap_features] + [0.001])
 
-            # Plot horizontal bar chart
-            fig_shap = go.Figure()
-            for direction_name, color in [("Increases Churn Risk", "#2563eb"), ("Reduces Churn Risk", "#059669")]:
-                subset = df_shap_plot[df_shap_plot["direction"] == direction_name]
-                if not subset.empty:
-                    fig_shap.add_trace(
-                        go.Bar(
-                            y=subset["feature"],
-                            x=subset["shap_value"],
-                            orientation="h",
-                            name=direction_name,
-                            marker_color=color,
-                            text=[f"{v:+.3f} (Value: {val})" for v, val in zip(subset["shap_value"], subset["value"])],
-                            textposition="auto",
-                        )
-                    )
+            for item in shap_features[:4]:
+                feat_name = item.get("feature", "Risk Factor")
+                val_str = item.get("value", "")
+                s_val = item.get("shap_value", 0.0)
+                abs_val = abs(s_val)
 
-            fig_shap.update_layout(
-                barmode="relative",
-                height=260,
-                margin=dict(l=10, r=10, t=10, b=10),
-                xaxis=dict(title="SHAP Attribution (Log-odds Impact on Churn)", zeroline=True, zerolinewidth=2, zerolinecolor="#94a3b8"),
-                yaxis=dict(autorange="reversed"),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-            )
-            st.plotly_chart(fig_shap, use_container_width=True)
-        else:
-            st.info("SHAP feature attributions not generated for this inference.")
+                # Determine relative influence and bar width
+                rel_ratio = min(max(abs_val / max_abs_shap, 0.25), 1.0)
+                width_pct = int(rel_ratio * 92)
 
-        # D. Recommended Actions (Targeted Retention Playbooks)
-        st.markdown("---")
-        st.subheader("Recommended Actions")
-        recommendations = analyzed_data.get("recommendations", [])
-        if recommendations:
-            for rec in recommendations:
-                pri = rec.get("priority", "Medium")
-                pri_color = "#dc2626" if pri == "High" else "#d97706" if pri == "Medium" else "#16a34a"
-                pri_bg = "#fee2e2" if pri == "High" else "#fef3c7" if pri == "Medium" else "#dcfce7"
+                if abs_val >= 0.045:
+                    inf_label = "High influence"
+                elif abs_val >= 0.02:
+                    inf_label = "Moderate influence"
+                else:
+                    inf_label = "Low influence"
+
+                bar_color = "#2563eb" if s_val > 0 else "#059669"
+                impact_text = f"Increases risk (+{s_val:.3f})" if s_val > 0 else f"Protective (-{abs(s_val):.3f})"
 
                 st.markdown(
                     f"""
-                    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; border-radius: 8px; padding: 14px 18px; margin-bottom: 12px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            <span style="font-weight: 700; color: #14532d; font-size: 15px;">✓ {rec.get('action')}</span>
-                            <span style="background: {pri_bg}; color: {pri_color}; font-weight: 700; font-size: 11px; padding: 2px 10px; border-radius: 12px; border: 1px solid {pri_color}40;">{pri} Priority</span>
+                    <div style="margin-bottom: 18px;">
+                        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
+                            <div>
+                                <span style="font-weight: 700; font-size: 15px; color: #0f172a;">{feat_name}</span>
+                                <span style="color: #64748b; font-size: 13px; margin-left: 6px;">(Value: {val_str})</span>
+                            </div>
+                            <span style="font-size: 13px; color: #64748b; font-weight: 500;">{inf_label}</span>
                         </div>
-                        <div style="font-size: 13px; color: #334155;"><strong>Risk Factor:</strong> {rec.get('risk_factor')}</div>
-                        <div style="font-size: 12px; color: #64748b; margin-top: 3px;"><strong>Evidence:</strong> {rec.get('evidence_value')}</div>
+                        <div style="background-color: #f1f5f9; border-radius: 9999px; height: 8px; width: 100%; overflow: hidden;">
+                            <div style="background-color: {bar_color}; height: 100%; width: {width_pct}%; border-radius: 9999px;"></div>
+                        </div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
         else:
+            st.info("SHAP feature attributions not generated for this inference.")
+
+        # D. Recommended Actions (Mint Green Container Matching Reference Image)
+        st.markdown("<h3 style='margin-top: 25px;'>Recommended Actions</h3>", unsafe_allow_html=True)
+        recommendations = analyzed_data.get("recommendations", [])
+        if recommendations:
+            rec_items_html = ""
+            for rec in recommendations:
+                pri = rec.get("priority", "Medium")
+                pri_badge = f"<span style='font-size: 11px; font-weight: 700; color: #047857; background: #a7f3d0; padding: 2px 8px; border-radius: 8px; margin-left: 8px;'>{pri}</span>"
+                rec_items_html += f"""
+                <div style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px;">
+                    <span style="color: #059669; font-size: 18px; font-weight: 800; line-height: 1.2;">✓</span>
+                    <div>
+                        <div style="font-weight: 600; color: #065f46; font-size: 15px;">
+                            {rec.get('action')} {pri_badge}
+                        </div>
+                        <div style="font-size: 12px; color: #047857; margin-top: 2px;">
+                            <strong>Risk factor:</strong> {rec.get('risk_factor')} | <strong>Evidence:</strong> {rec.get('evidence_value')}
+                        </div>
+                    </div>
+                </div>
+                """
+
+            st.markdown(
+                f"""
+                <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 18px 22px; margin-top: 10px; margin-bottom: 20px;">
+                    {rec_items_html}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
             st.info("No immediate high-priority intervention triggers detected for this account.")
+
+        st.markdown(
+            """
+            <div style="margin-top: 20px; margin-bottom: 25px; text-align: center; color: #94a3b8; font-size: 12px;">
+                <span>Illustrative UI preview derived from actual model outputs.</span>
+                <div style="margin-top: 4px; font-size: 18px;">↓</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         # E. Expandable LIME Explanation
         with st.expander("🔬 Explore LIME Explanation", expanded=False):

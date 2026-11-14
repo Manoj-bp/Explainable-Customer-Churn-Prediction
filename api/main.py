@@ -352,6 +352,63 @@ def predict(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Prediction failed: {exc}")
 
 
+def resolve_customer_profile(customer_id: str) -> Optional[Dict[str, Any]]:
+    """Retrieve customer record from PostgreSQL, local SQLite, or raw dataset."""
+    clean_id = str(customer_id).strip()
+    # 1. Try database (PostgreSQL or local SQLite fallback)
+    try:
+        cust = get_customer_by_id(clean_id)
+        if cust:
+            return cust
+    except Exception as exc:
+        logger.warning(f"Database lookup failed for {clean_id}: {exc}")
+
+    # 2. Try raw dataset
+    try:
+        from src.config import DATA_RAW_DIR
+        csv_file = DATA_RAW_DIR / "TelecomCustomerChurn_01.csv"
+        if csv_file.exists():
+            df_raw = pd.read_csv(csv_file)
+            match = df_raw[df_raw["customerID"].astype(str).str.strip() == clean_id]
+            if not match.empty:
+                row = match.iloc[0]
+                tc_val = row.get("TotalCharges")
+                try:
+                    tc = float(tc_val) if pd.notna(tc_val) and str(tc_val).strip() != "" else 0.0
+                except ValueError:
+                    tc = 0.0
+
+                return {
+                    "customer_id": clean_id,
+                    "gender": str(row.get("gender", "Female")),
+                    "senior_citizen": str(row.get("SeniorCitizen", "0")),
+                    "partner": str(row.get("Partner", "No")),
+                    "dependents": str(row.get("Dependents", "No")),
+                    "tenure": int(row.get("tenure", 0)),
+                    "phone_service": str(row.get("PhoneService", "Yes")),
+                    "multiple_lines": str(row.get("MultipleLines", "No")),
+                    "internet_service": str(row.get("InternetService", "No")),
+                    "online_security": str(row.get("OnlineSecurity", "No")),
+                    "online_backup": str(row.get("OnlineBackup", "No")),
+                    "device_protection": str(row.get("DeviceProtection", "No")),
+                    "tech_support": str(row.get("TechSupport", "No")),
+                    "streaming_tv": str(row.get("StreamingTV", "No")),
+                    "streaming_movies": str(row.get("StreamingMovies", "No")),
+                    "contract": str(row.get("Contract", "Monthly")),
+                    "paperless_billing": str(row.get("PaperlessBilling", "Yes")),
+                    "payment_method": str(row.get("PaymentMethod", "Manual")),
+                    "monthly_charges": float(row.get("MonthlyCharges", 0.0)),
+                    "total_charges": tc,
+                    "churn": str(row.get("Churn", "")),
+                    "data_split": "train",
+                    "created_at": None,
+                }
+    except Exception as exc:
+        logger.warning(f"Raw CSV fallback lookup failed: {exc}")
+
+    return None
+
+
 @app.get("/customers/{customer_id}", tags=["Customer"])
 def get_customer(customer_id: str):
     """Retrieve raw customer profile from database by Customer ID."""
@@ -361,15 +418,7 @@ def get_customer(customer_id: str):
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Customer ID must not be empty.",
         )
-    try:
-        cust = get_customer_by_id(clean_id)
-    except Exception as exc:
-        logger.error(f"Database error during customer lookup: {exc}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database service unavailable during customer profile lookup.",
-        )
-
+    cust = resolve_customer_profile(clean_id)
     if not cust:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -391,15 +440,7 @@ def predict_by_customer_id(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Customer ID must not be empty.",
         )
-    try:
-        cust = get_customer_by_id(clean_id)
-    except Exception as exc:
-        logger.error(f"Database error during customer scoring lookup: {exc}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database service unavailable during customer retrieval.",
-        )
-
+    cust = resolve_customer_profile(clean_id)
     if not cust:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
