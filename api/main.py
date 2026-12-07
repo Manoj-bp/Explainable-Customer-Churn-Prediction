@@ -16,10 +16,11 @@ Category validation:
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
 import pandas as pd
 
@@ -289,10 +290,17 @@ class HealthResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # FastAPI Application Configuration
 # ---------------------------------------------------------------------------
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    init_database()
+    yield
+
+
 app = FastAPI(
     title="Explainable Customer Churn Prediction API",
     description="Enterprise Machine Learning & Explainable AI Service for Telco Churn",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

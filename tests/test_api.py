@@ -12,6 +12,7 @@ Tests verify:
 - Pipeline transformation and SHAP output shape
 """
 
+import asyncio
 import os
 import pytest
 from fastapi import HTTPException
@@ -20,6 +21,7 @@ from pydantic import ValidationError
 # Set SQLite override for test execution
 os.environ["TEST_USE_SQLITE"] = "1"
 
+from api import main as api_main
 from api.main import (
     CustomerInput,
     ChurnPredictionResponse,
@@ -146,6 +148,17 @@ def test_shap_output_shape(valid_customer_dict):
         assert shap_values.values.shape[1] == X_proc.shape[1]
     else:
         assert shap_values.values.shape[1] == X_proc.shape[1]
+
+
+def test_api_lifespan_initializes_database(monkeypatch):
+    initialized = []
+    monkeypatch.setattr(api_main, "init_database", lambda: initialized.append(True))
+
+    async def run_lifespan():
+        async with api_main.lifespan(api_main.app):
+            assert initialized == [True]
+
+    asyncio.run(run_lifespan())
 
 
 # ---------------------------------------------------------------------------

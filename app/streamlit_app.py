@@ -32,9 +32,10 @@ import streamlit as st
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(ROOT_DIR))
 
+from app.settings import get_api_base_url
 from src.config import FIGURES_DIR, MODELS_DIR
 
-API_BASE_URL = "http://127.0.0.1:8000"
+API_BASE_URL = get_api_base_url()
 
 # Streamlit Page Config
 st.set_page_config(

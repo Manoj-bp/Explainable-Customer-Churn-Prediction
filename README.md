@@ -161,6 +161,7 @@ cd churn-xai
 # Install dependencies
 pip install -r requirements.txt
 ```
+FastAPI initializes its PostgreSQL tables when it starts. Set `DATABASE_URL` in `.env` before launching the API; see [PostgreSQL Setup & Batch Scoring](#9-postgresql-setup--batch-scoring).
 
 ### 2. Run Data Preprocessing & Splitting
 ```bash
@@ -286,6 +287,22 @@ bash run_all.sh
 ```
 
 ---
+
+## 🌐 Deploy Online
+
+The dashboard and API run as separate services. The FastAPI service also requires a reachable PostgreSQL database.
+
+1. Create a managed PostgreSQL database and keep its connection URL private.
+2. In Render, create a Blueprint from this repository and use the included `render.yaml`. Enter the PostgreSQL URL when prompted for `DATABASE_URL`. The API initializes its tables and reporting views on startup.
+3. In Streamlit Community Cloud, deploy `app/streamlit_app.py` from the `main` branch. In the app's **Settings → Secrets**, add:
+
+   ```toml
+   API_BASE_URL = "https://<your-render-api>.onrender.com"
+   ```
+
+4. Open `https://<your-render-api>.onrender.com/health` to verify the API, then open the Streamlit app.
+
+For local development, `API_BASE_URL` can be set as an environment variable; otherwise the dashboard uses `http://127.0.0.1:8000`. Never commit `DATABASE_URL` or Streamlit secrets. Review the Render instance plan and resource limits before deploying; the ML dependencies may need more memory than a minimal instance.
 
 ## ⚠️ Limitations & Future Work
 
