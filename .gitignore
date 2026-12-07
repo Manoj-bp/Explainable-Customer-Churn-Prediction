@@ -43,9 +43,9 @@ secrets/
 .streamlit/secrets.toml
 
 # Large model artifacts (keep only tracked ones)
-models/*.joblib
-!models/best_model.joblib
-!models/preprocessor.joblib
+backend/models/*.joblib
+!backend/models/best_model.joblib
+!backend/models/preprocessor.joblib
 
 # Large data files (keep structure, not raw CSVs if huge)
 # data/raw/*.csv  # keep the one source CSV

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app import settings
+from frontend import settings
 
 
 def test_api_base_url_uses_environment_value(monkeypatch):

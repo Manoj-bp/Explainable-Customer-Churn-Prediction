@@ -10,6 +10,7 @@ set -euo pipefail
 SKIP_TESTS=0
 SKIP_POSTGRES=0
 START_TIME=$(date +%s)
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 for arg in "$@"; do
     case $arg in
@@ -24,13 +25,15 @@ fail() { echo "ERROR: $1" >&2; exit 1; }
 # ---------------------------------------------------------------------------
 # 0. Load .env if present
 # ---------------------------------------------------------------------------
-if [ -f .env ]; then
+if [ -f "$PROJECT_ROOT/.env" ]; then
     set -a
     # shellcheck disable=SC1091
-    source .env
+    source "$PROJECT_ROOT/.env"
     set +a
     echo "Loaded environment from .env"
 fi
+
+cd "$PROJECT_ROOT/backend"
 
 if [ "$SKIP_POSTGRES" -eq 0 ] && [ -z "${DATABASE_URL:-}" ]; then
     fail "DATABASE_URL is not set. Set it in .env or export it before running."
@@ -100,6 +103,6 @@ echo "======================================================================"
 echo "  Pipeline complete in ${ELAPSED} minutes."
 echo "  Next steps:"
 echo "    uvicorn api.main:app --host 127.0.0.1 --port 8000   # FastAPI"
-echo "    streamlit run app/streamlit_app.py                   # Dashboard"
+echo "    streamlit run ../frontend/streamlit_app.py            # Dashboard"
 echo "======================================================================"
 

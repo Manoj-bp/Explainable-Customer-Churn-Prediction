@@ -27,12 +27,12 @@ This guide documents the implementation of the Power BI reporting layer for the 
 ### Fallback CSV Connection (No PostgreSQL Required)
 If local PostgreSQL is unavailable or connector prerequisites (e.g. Npgsql / GAC driver) are missing:
 1. In Power BI Desktop, click **Get Data** $\rightarrow$ **Text/CSV**.
-2. Browse to the project's `exports/` folder:
-   * `exports/vw_customer_risk.csv`
-   * `exports/vw_churn_summary.csv`
-   * `exports/vw_segment_risk.csv`
-   * `exports/vw_high_risk_customers.csv`
-   * `exports/vw_customer_shap.csv`
+2. Browse to the project's `backend/exports/` folder:
+   * `backend/exports/vw_customer_risk.csv`
+   * `backend/exports/vw_churn_summary.csv`
+   * `backend/exports/vw_segment_risk.csv`
+   * `backend/exports/vw_high_risk_customers.csv`
+   * `backend/exports/vw_customer_shap.csv`
 3. Click **Load** for each file.
 
 ---
@@ -239,5 +239,5 @@ AVERAGE(vw_customer_risk[churn_probability])
 
 ## 🔄 5. Automated Data Refresh
 * In Power BI Service, configure scheduled refresh via the **On-premises data gateway**.
-* Refresh schedule: Run daily after the batch scoring script (`python scripts/score_all_customers.py`) executes.
+* Refresh schedule: Run daily after the batch scoring script (`python backend/scripts/score_all_customers.py`) executes.
 

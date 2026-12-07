@@ -1,7 +1,7 @@
 # ChurnSense – Explainable Customer Churn Prediction & Retention Intelligence
 
 An end-to-end Machine Learning and Explainable AI (XAI) system for predicting customer churn in telecommunications. Built with **Scikit-Learn**, **XGBoost**, **CatBoost**, **SHAP**, **LIME**, **FastAPI**, **PostgreSQL (SQLAlchemy)**, and **Streamlit**.
-https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://explainable-customer-churn-prediction-njp73jnibx4sh6shpyzmrg.streamlit.app/
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://explainable-customer-churn-prediction-njp73jnibx4sh6shpyzmrg.streamlit.app/)
 
 ---
 
@@ -11,32 +11,35 @@ Customer retention is crucial in telecommunications, where acquisition costs exc
 
 ```
 churn-xai/
-├── data/
-│   ├── raw/                  # Kaggle Telco Churn CSV (7,043 rows)
-│   └── processed/            # Stratified Train (70%), Val (15%), Test (15%) parquets
-├── notebooks/
-│   ├── 01_eda.ipynb          # Exploratory Data Analysis & visual profiling
-│   ├── 02_modeling.ipynb     # Model training, SMOTE benchmark, threshold tuning
-│   └── 03_explainability.ipynb # SHAP beeswarm, waterfall, and LIME comparison
-├── src/
-│   ├── config.py             # Global settings, paths, seeds, feature definitions
-│   ├── data_loader.py        # CSV ingestion & PostgreSQL/SQLite persistence
-│   ├── features.py           # Domain feature engineering (tenure bins, charge ratios)
-│   ├── preprocessing.py      # ColumnTransformer, imputation, anti-leakage pipeline
-│   ├── train.py              # 5-fold CV, Class Weights vs SMOTE, Optuna tuning
-│   ├── evaluate.py           # Evaluation curves (ROC, PR, Calibration, Thresholds)
-│   ├── explain.py            # SHAP global/local, LIME, retention recommendation engine
-│   ├── predict.py            # Inference engine with DB logging
-│   └── database.py           # SQLAlchemy ORM models & connection pooling
-├── api/
-│   └── main.py               # Production FastAPI service (/health, /predict, /explain)
-├── app/
+├── frontend/
 │   ├── assets/               # ChurnSense logo & branding assets
-│   └── streamlit_app.py      # 4-page interactive business dashboard
-├── tests/                    # 49 automated unit tests across preprocessing, predict, API, database, explainability
-├── models/                   # Serialized model, preprocessor, and benchmark tables
-├── reports/figures/          # 20 publication-quality diagnostic & SHAP figures
-├── requirements.txt
+│   ├── settings.py           # Frontend API URL configuration
+│   └── streamlit_app.py      # Interactive business dashboard
+├── app/
+│   └── streamlit_app.py      # Compatibility entry point for existing Streamlit deployments
+├── backend/
+│   ├── api/
+│   │   └── main.py           # Production FastAPI service (/health, /predict, /explain)
+│   ├── data/
+│   │   ├── raw/              # Kaggle Telco Churn CSV (7,043 rows)
+│   │   └── processed/        # Stratified Train (70%), Val (15%), Test (15%) parquets
+│   ├── src/
+│   │   ├── config.py         # Global settings, paths, seeds, feature definitions
+│   │   ├── preprocessing.py  # Data preprocessing and feature pipeline
+│   │   ├── train.py          # Model training and tuning
+│   │   ├── evaluate.py       # Evaluation and threshold optimization
+│   │   ├── explain.py        # SHAP/LIME and retention recommendations
+│   │   ├── predict.py        # Inference engine
+│   │   └── database.py       # SQLAlchemy models and connection pooling
+│   ├── tests/                # Automated backend and frontend settings tests
+│   ├── models/               # Serialized model, preprocessor, and benchmark tables
+│   ├── reports/figures/      # Diagnostic and SHAP figures
+│   ├── docs/                 # Backend and Power BI documentation
+│   ├── sql/                  # Database schema
+│   └── scripts/              # Batch scoring and export utilities
+├── requirements.txt          # Shared Python dependencies
+├── run_all.ps1
+├── run_all.sh
 ├── .env.example
 └── README.md
 ```
@@ -166,6 +169,7 @@ FastAPI initializes its PostgreSQL tables when it starts. Set `DATABASE_URL` in 
 
 ### 2. Run Data Preprocessing & Splitting
 ```bash
+cd backend
 python -m src.preprocessing
 ```
 
@@ -188,7 +192,7 @@ python -m src.explain
 ```bash
 pytest -v
 ```
-*(All 49 unit tests covering preprocessing, feature engineering, prediction, API schemas, database, and explainability pass.)*
+*(All 53 automated tests covering preprocessing, feature engineering, prediction, API schemas, database, explainability, and frontend settings pass.)*
 
 ### 7. Launch FastAPI REST Service
 ```bash
@@ -208,7 +212,7 @@ uvicorn api.main:app --host 127.0.0.1 --port 8000
 
 ### 8. Launch Streamlit Interactive Dashboard
 ```bash
-streamlit run app/streamlit_app.py
+streamlit run ../frontend/streamlit_app.py
 ```
 Dashboard features:
 1. **Model Performance**: CV leaderboard, test set comparison, validation-selected thresholds, diagnostic curves.
@@ -220,7 +224,7 @@ Dashboard features:
 
 ## 📸 Generated Visualizations & Artifacts Section
 
-All 20 publication figures are located in `reports/figures/`:
+All publication figures are located in `backend/reports/figures/`:
 - `01_churn_distribution.png`: Target class imbalance breakdown.
 - `02_churn_by_contract.png`: Churn percentages across contract tiers.
 - `03_churn_by_tenure_distribution.png`: Customer tenure KDE distribution.
@@ -279,11 +283,13 @@ python scripts/export_views_to_csv.py
 **Windows (PowerShell):**
 ```powershell
 # Run the full pipeline end-to-end
+cd ..
 .\run_all.ps1
 ```
 
 **Linux / macOS (Bash):**
 ```bash
+cd ..
 bash run_all.sh
 ```
 
@@ -295,13 +301,15 @@ The dashboard and API run as separate services. The FastAPI service also require
 
 1. Create a managed PostgreSQL database and keep its connection URL private.
 2. In Render, create a Blueprint from this repository and use the included `render.yaml`. Enter the PostgreSQL URL when prompted for `DATABASE_URL`. The API initializes its tables and reporting views on startup.
-3. In Streamlit Community Cloud, deploy `app/streamlit_app.py` from the `main` branch. In the app's **Settings → Secrets**, add:
+3. In Streamlit Community Cloud, deploy `frontend/streamlit_app.py` from the `main` branch. In the app's **Settings → Secrets**, add:
 
    ```toml
    API_BASE_URL = "https://<your-render-api>.onrender.com"
    ```
 
 4. Open `https://<your-render-api>.onrender.com/health` to verify the API, then open the Streamlit app.
+
+The legacy `app/streamlit_app.py` entry point remains available for an existing Streamlit deployment configured to that path.
 
 For local development, `API_BASE_URL` can be set as an environment variable; otherwise the dashboard uses `http://127.0.0.1:8000`. Never commit `DATABASE_URL` or Streamlit secrets. Review the Render instance plan and resource limits before deploying; the ML dependencies may need more memory than a minimal instance.
 

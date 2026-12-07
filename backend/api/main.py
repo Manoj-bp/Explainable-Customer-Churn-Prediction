@@ -10,7 +10,7 @@ Endpoints:
 - GET  /model/metrics:       Model performance benchmarks, threshold regimes, and evaluation curves.
 
 Category validation:
-  Allowed values for categorical fields are loaded from models/schema.json at
+  Allowed values for categorical fields are loaded from backend/models/schema.json at
   startup. Unknown values return HTTP 422 (Unprocessable Entity), never a silent prediction.
 """
 
@@ -24,9 +24,9 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
 import pandas as pd
 
-# Ensure src package is in sys.path
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.append(str(PROJECT_ROOT))
+# Ensure the backend src package is in sys.path
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
 
 from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -115,7 +115,7 @@ def _validate_category(value: str, field_name: str) -> str:
 class CustomerInput(BaseModel):
     """Pydantic schema validating customer account features.
 
-    Allowed categorical values come from models/schema.json.
+    Allowed categorical values come from backend/models/schema.json.
     Unknown categories raise HTTP 422 Unprocessable Entity.
     """
 
