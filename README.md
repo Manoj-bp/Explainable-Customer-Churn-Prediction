@@ -1,6 +1,7 @@
 # ChurnSense – Explainable Customer Churn Prediction & Retention Intelligence
 
 An end-to-end Machine Learning and Explainable AI (XAI) system for predicting customer churn in telecommunications. Built with **Scikit-Learn**, **XGBoost**, **CatBoost**, **SHAP**, **LIME**, **FastAPI**, **PostgreSQL (SQLAlchemy)**, and **Streamlit**.
+https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://explainable-customer-churn-prediction-njp73jnibx4sh6shpyzmrg.streamlit.app/
 
 ---
 
